@@ -1569,7 +1569,7 @@ app.get('/api/tdp/scripts/:script_id', (req, res) => {
 app.use(requestSizeErrors);
 
 // Bound slow/incomplete request bodies as well as their buffered payloads.
-const port = Number(process.env.PORT) || 4000;
+const port = Number(process.env.SERVER_PORT || process.env.PORT) || 4000;
 const bindHost = process.env.ECS_BIND_HOST || undefined;
 const httpServer = app.listen(port, bindHost, () => {
     console.log("Server started on " + (bindHost || 'all interfaces') + ":" + port);

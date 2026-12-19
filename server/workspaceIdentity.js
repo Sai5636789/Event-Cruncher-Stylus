@@ -22,8 +22,9 @@ function createWorkspaceIdentity(db, env = process.env) {
     if (production && mode !== 'shibboleth') throw new Error('Production workspace access requires ECS_AUTH_MODE=shibboleth.');
     const secret = env.ECS_SHIB_PROXY_SECRET || '';
     const issuer = mode === 'dev' ? DEV_ISSUER : env.ECS_SHIB_ISSUER || '';
-    const origins = env.ECS_ALLOWED_ORIGINS ? env.ECS_ALLOWED_ORIGINS.split(',').map(x => x.trim()) : LOCAL_ORIGINS;
-    if (mode === 'shibboleth' && (!/^[a-f0-9]{64}$/.test(secret) || !issuer || !env.ECS_ALLOWED_ORIGINS)) {
+    const configuredOrigins = env.ECS_ALLOWED_ORIGINS || env.CLIENT_ORIGIN;
+    const origins = configuredOrigins ? configuredOrigins.split(',').map(x => x.trim()) : LOCAL_ORIGINS;
+    if (mode === 'shibboleth' && (!/^[a-f0-9]{64}$/.test(secret) || !issuer || !configuredOrigins)) {
         throw new Error('Shibboleth requires ECS_SHIB_PROXY_SECRET (64 hex characters), ECS_SHIB_ISSUER, and ECS_ALLOWED_ORIGINS.');
     }
     for (const origin of origins) {
