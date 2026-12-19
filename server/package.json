@@ -12,19 +12,26 @@
   "license": "ISC",
   "description": "",
   "dependencies": {
-    "adm-zip": "^0.5.16",
+    "adm-zip": "0.6.1",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.6",
     "dotenv": "^17.2.3",
     "express": "^4.22.1",
     "mammoth": "^1.12.0",
-    "multer": "^1.4.5-lts.1",
+    "multer": "2.5.0",
     "mysql2": "^3.11.3",
     "openai": "^6.18.0",
     "pdf-parse": "^2.4.5",
-    "xlsx": "^0.18.5"
+    "pptxgenjs": "^4.0.1",
+    "sharp": "^0.35.6",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "nodemon": "^3.1.11"
+  },
+  "overrides": {
+    "pptxgenjs": {
+      "image-size": "2.3.0"
+    }
   }
 }

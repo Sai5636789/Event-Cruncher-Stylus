@@ -1,3 +1,7 @@
+import { workspaceFetch as fetch, workspaceUrl } from '../project/workspaceFetch';
+import SavedScript from '../speechActs/SavedScript';
+import WorksheetEditor from '../project/WorksheetEditor';
+import WorksheetGuidance from '../project/WorksheetGuidance';
 import React, { useEffect, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 import JSZip from "jszip";
@@ -235,12 +239,10 @@ const TetrahedralLevel = () => {
   // User / data
   const [userId, setUserId] = useState(null);
   useEffect(() => {
-    const storedUserId = localStorage.getItem("loggedInUserId");
+    const storedUserId = localStorage.getItem("ecsWorkspaceId");
     if (storedUserId) {
       setUserId(storedUserId);
       fetchSavedData(storedUserId);
-    } else {
-      console.error("User ID not found in localStorage");
     }
   }, []); // eslint-disable-line
 
@@ -269,7 +271,7 @@ const TetrahedralLevel = () => {
               id: file.id,
               name: file.file_name,
               type: file.file_type,
-              url: `http://localhost:4000/api/avfiles/download/${file.id}`,
+              url: workspaceUrl(`http://localhost:4000/api/avfiles/download/${file.id}`),
             })),
             pending: [],
           };
@@ -1005,7 +1007,7 @@ const TetrahedralLevel = () => {
     <div className="tetrahedral-level">
       {/* TOP BAR */}
       <header className="topbar">
-        <Link to="/" className="topbar-left" aria-label="Start Page">
+        <Link to="/start" className="topbar-left" aria-label="Start Page">
           <img src={logo} alt="ECS Logo" className="topbar-logo" />
         </Link>
         <div className="topbar-right">
@@ -1013,10 +1015,9 @@ const TetrahedralLevel = () => {
             <span className="menu-lines" />
           </button>
           <nav className="menu-dropdown" role="menu">
-            <Link to="/" className="menu-item" role="menuitem">{t("start_page_label")}</Link>
+            <Link to="/start" className="menu-item" role="menuitem">{t("start_page_label")}</Link>
             <Link to="/landing-page" className="menu-item" role="menuitem">{t("landing_page_label")}</Link>
-            <Link to="/login" className="menu-item" role="menuitem">{t("login_button")}</Link>
-            <Link to="/create-account" className="menu-item" role="menuitem">{t("create_account_button")}</Link>
+            <Link to="/levels/cosmos" className="menu-item" role="menuitem">{t("open_ecs_button")}</Link>
             <Link to="/levels/Navigator" className="menu-item" role="menuitem">{t('NavigatorAI')}</Link>
           </nav>
         </div>
@@ -1076,17 +1077,20 @@ const TetrahedralLevel = () => {
 
       {/* Face selected — text panel */}
       {selectedFaceIndex !== null && (
-        <div className="text-input-overlay">
+        <div className="text-input-overlay ecs-worksheet-panel">
           <div className="face-header">
             <h2 className="face-label">
               {t(`cube_faces.${faceKeys[selectedFaceIndex]}`)} ?
             </h2>
           </div>
+          <WorksheetGuidance face={faceKeys[selectedFaceIndex]} />
+          {faceKeys[selectedFaceIndex] === 'what' && <SavedScript />}
 
           <div className="text-area-container">
             <button className="textarea-bullet-btn" onClick={() => formatText("bullet")}>•</button>
             <button className="textarea-numbered-btn" onClick={() => formatText("numbered")}>123</button>
-            <textarea
+            <WorksheetEditor
+              face={faceKeys[selectedFaceIndex]}
               id="tet-text-area"
               value={inputText}
               onChange={(e) => {
@@ -1118,7 +1122,7 @@ const TetrahedralLevel = () => {
               <input type="file" onChange={handleFileUpload} style={{ display: "none" }} multiple />
               {t("insert_files_button")}
             </label>
-            <button onClick={handleSave} className="save-button">{t("save_button")}</button>
+            <button onClick={handleSave} className="save-button" disabled={!userId}>{t("save_button")}</button>
           </div>
         </div>
       )}

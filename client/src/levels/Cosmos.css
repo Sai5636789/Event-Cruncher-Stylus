@@ -73,6 +73,62 @@ html, body {
   align-items: stretch;
 }
 
+.tetrahedral-level .ecs-speech-acts-preview {
+  width: 100%;
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 1px solid #d6d0c4;
+  border-top: 3px solid #a62c2b;
+  border-radius: 2px;
+  background: #fbfaf7;
+  color: #25221d;
+  text-align: left;
+}
+
+.tetrahedral-level .ecs-speech-acts-preview:hover,
+.tetrahedral-level .ecs-speech-acts-preview:focus-visible {
+  background: #f3eee4;
+  color: #25221d;
+  outline: 2px solid #a62c2b;
+  outline-offset: 2px;
+}
+
+.ecs-speech-acts-preview-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: #7e211f;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ecs-speech-acts-link-icon {
+  font-size: 1rem;
+}
+
+.ecs-speech-acts-lines {
+  max-height: 150px;
+  margin: 0;
+  padding-left: 28px;
+  overflow-y: auto;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.ecs-speech-acts-lines li + li {
+  margin-top: 5px;
+}
+
+.ecs-speech-acts-empty {
+  display: block;
+  color: #615b50;
+  font-size: 0.86rem;
+  line-height: 1.4;
+}
+
 .text-input-overlay textarea {
   width: 100%;
   height: 500px;
@@ -889,4 +945,62 @@ html, body {
   color: #1e2f52;
   resize: none;
   box-sizing: border-box;
+}
+
+.ecs-speech-acts-table-scroll { max-height: 190px; overflow: auto; }
+.ecs-speech-acts-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.ecs-speech-acts-table th, .ecs-speech-acts-table td {
+  border: 1px solid #d6d0c4; padding: 7px 9px; text-align: left;
+  vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.ecs-speech-acts-table th { background: #f3eee4; position: sticky; top: 0; }
+.ecs-speech-acts-caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* The original worksheet tools share one responsive row. */
+.ecs-workflow-tools {
+  position: fixed;
+  right: 22px;
+  bottom: 47px;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: calc(100vw - 28px);
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 1px solid #e0e4e8;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 4px 18px rgba(23, 32, 51, .09);
+}
+.ecs-workflow-tools > button {
+  position: relative !important;
+  inset: auto !important;
+  flex: 0 0 44px;
+  width: 44px !important;
+  height: 52px !important;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 3px !important;
+  border: none !important;
+  border-radius: 7px !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  color: #222;
+  cursor: pointer;
+}
+.ecs-workflow-tools > button:hover:not(:disabled) { background: #f0f4f7 !important; }
+.ecs-workflow-tools > button:focus-visible { outline: 2px solid #315680; outline-offset: 2px; }
+.ecs-workflow-tools > button:disabled { opacity: .4 !important; cursor: not-allowed; }
+.ecs-workflow-tools > button svg { flex-shrink: 0; }
+.ecs-workflow-tools > button[aria-label="Create MP4"] svg rect { stroke: #222; }
+.ecs-workflow-tools > button[aria-label="Create MP4"] svg polygon { fill: #222; }
+.ecs-tool-caption { font: 600 9px/1.2 Arial, sans-serif; letter-spacing: .03em; color: #43515d; }
+.ecs-workflow-tools .download-image { width: 34px; height: 34px; object-fit: contain; }
+@media (max-width: 480px) {
+  .ecs-workflow-tools { right: 10px; bottom: 48px; gap: 1px; padding: 5px; overflow-x: auto; }
+  .ecs-workflow-tools > button { flex-basis: 40px; width: 40px !important; }
 }

@@ -1,0 +1,365 @@
+import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import logo from '../ECS_logo6.png';
+import CorpusFiles from './CorpusFiles';
+import { fetchGuidance, GuidanceList } from './WorksheetGuidance';
+
+const faces = ['who', 'what', 'where', 'when', 'how', 'why'];
+const faceLabel = face => face[0].toUpperCase() + face.slice(1);
+
+async function requestSettings({ data, signal } = {}) {
+  const response = await fetch('/api/admin/project-settings', {
+    method: data ? 'PUT' : 'GET',
+    headers: data ? { 'Content-Type': 'application/json' } : undefined,
+    signal,
+    body: data ? JSON.stringify(data) : undefined,
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || 'Could not access project settings.');
+  return result;
+}
+
+export default function UnderTheHood() {
+  const [attempt, setAttempt] = useState(0);
+  const [project, setProject] = useState(null);
+  const [settings, setSettings] = useState(null);
+  const [revision, setRevision] = useState(0);
+  const [face, setFace] = useState('who');
+  const [busy, setBusy] = useState(true);
+  const [dirty, setDirty] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [preview, setPreview] = useState(null);
+  const [generating, setGenerating] = useState(false);
+  const [generationError, setGenerationError] = useState('');
+  const [fileIds, setFileIds] = useState([]);
+  const [suggestions, setSuggestions] = useState(null);
+  const [notices, setNotices] = useState([]);
+  const locked = busy || generating;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setBusy(true);
+    setError('');
+    requestSettings({ signal }).then(result => {
+      if (signal.aborted) return;
+      setProject(result.project);
+      setSettings({ criteriaInstructions: '', generation: { questions: 2, descriptions: 1 }, ...result.settings });
+      setRevision(result.revision);
+    }).catch(reason => {
+      if (!signal.aborted) setError(reason.message);
+    }).finally(() => {
+      if (!signal.aborted) setBusy(false);
+    });
+    return () => controller.abort();
+  }, [attempt]);
+
+  async function submit(event) {
+    event.preventDefault();
+    if (!settings || !dirty || locked) return;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const cleanedSettings = {
+        ...settings,
+        criteria: Object.fromEntries(faces.map(name => [
+          name,
+          settings.criteria[name].filter(entry => entry.text.trim()),
+        ])),
+        vocabulary: settings.vocabulary.filter(entry => entry.term.trim()).map(entry => ({ ...entry, notes: '' })),
+      };
+      const result = await requestSettings({ data: { settings: cleanedSettings, revision } });
+      setProject(result.project);
+      setSettings({ criteriaInstructions: '', generation: { questions: 2, descriptions: 1 }, ...result.settings });
+      setRevision(result.revision);
+      setDirty(false);
+      setPreview(null);
+      setMessage('Settings saved.');
+    } catch (reason) {
+      setError(reason.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function change(update) {
+    setSettings(current => ({ ...current, ...update(current) }));
+    setDirty(true);
+    setMessage('');
+  }
+
+  function changeCriteria(edit) {
+    change(current => ({
+      criteria: { ...current.criteria, [face]: edit(current.criteria[face]) },
+    }));
+  }
+
+  async function previewSaved() {
+    setError('');
+    try {
+      setPreview(await fetchGuidance());
+    } catch (reason) {
+      setError(reason.message);
+    }
+  }
+
+  async function generate() {
+    if (locked) return;
+    setGenerationError('');
+    if (!validCounts) {
+      setGenerationError('Choose a total of 1–12 questions and descriptive sentences per worksheet.');
+      return;
+    }
+    if (!settings.sourceMaterial.trim() && !fileIds.length) {
+      setGenerationError('Add corpus text or tick the checkbox beside an uploaded file. For images, also describe the intended topic or scene in the corpus text so relevance can be checked.');
+      return;
+    }
+    setGenerating(true);
+    setError('');
+    setMessage('');
+    setNotices([]);
+    try {
+      const response = await fetch('/api/admin/project-settings/generate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ settings: {
+          ...settings,
+          criteria: Object.fromEntries(faces.map(name => [name, settings.criteria[name].filter(entry => entry.text.trim())])),
+          vocabulary: settings.vocabulary.filter(entry => entry.term.trim()).map(entry => ({ ...entry, notes: '' })),
+        }, fileIds }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        if (response.status === 422) setSuggestions(null);
+        throw new Error(data.error || 'Could not generate criteria.');
+      }
+      setSuggestions(data.criteria);
+      setNotices(data.notices || []);
+      setFace('who');
+      setMessage('Suggestions are ready. Keep or discard them, edit your criteria, then save to update the worksheets.');
+      document.getElementById('hood-criteria')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    } catch (reason) { setGenerationError(reason instanceof SyntaxError ? 'Could not read the server response. Please try again.' : reason.message); }
+    finally { setGenerating(false); }
+  }
+
+  function keepSuggestions(rows) {
+    const existing = settings.criteria[face];
+    const free = 12 - existing.length;
+    if (rows.length > free) { setError(`There is room for ${free} more criteria in ${faceLabel(face)}. Remove an entry or keep suggestions individually.`); return; }
+    changeCriteria(current => [...current, ...rows.map(({ id, text }) => ({ id, text, visible: true }))]);
+    setSuggestions(current => ({ ...current, [face]: current[face].filter(row => !rows.some(item => item.id === row.id)) }));
+    setError('');
+  }
+
+  const reviewNotices = notices.filter(note => /^(Who|What|Where|When|How|Why):/.test(note));
+  const entries = settings?.criteria[face] || [];
+  const pending = suggestions?.[face] || [];
+  const counts = settings?.generation || { questions: 2, descriptions: 1 };
+  const validCounts = Number.isInteger(counts.questions) && Number.isInteger(counts.descriptions) && counts.questions >= 0 && counts.descriptions >= 0 && counts.questions + counts.descriptions >= 1 && counts.questions + counts.descriptions <= 12;
+
+  return (
+    <div className="hood-page">
+      <header className="hood-header">
+        <Link to="/landing-page" aria-label="ECS landing page"><img src={logo} alt="" /></Link>
+        <Link to="/levels/cosmos">Open ECS</Link>
+      </header>
+      <main className="hood-main">
+        <h1>Under the Hood</h1>
+        <p className="hood-project">Project · {project?.name || 'ECS Workspace'}</p>
+        <p className="hood-intro">Build worksheet criteria from your corpus. Review and edit every suggestion before sharing it with students.</p>
+        <form onSubmit={submit}>
+          {error && <p className="hood-error" role="alert">{error}</p>}
+          {!settings ? (
+            <section className="hood-card hood-access" aria-label="Project settings">
+              {busy ? <p role="status">Loading settings…</p> : (
+                <button type="button" onClick={() => setAttempt(value => value + 1)}>Try again</button>
+              )}
+            </section>
+          ) : (
+            <>
+              <fieldset className="hood-fields" disabled={locked}>
+                <section className="hood-card">
+                  <div className="hood-section-label">01 · Reference material</div>
+                  <h2><label htmlFor="hood-source">Corpus-level Data Input</label></h2>
+                  <p>Add the texts, dialogue, scene descriptions, or assignment context that the 5W1H criteria should draw on.</p>
+                  <textarea id="hood-source" rows={7} maxLength={12000} value={settings.sourceMaterial}
+                    onChange={event => {
+                      const sourceMaterial = event.target.value;
+                      change(() => ({ sourceMaterial }));
+                    }} />
+                  <CorpusFiles disabled={locked} selected={fileIds} onSelect={setFileIds} onError={setError} />
+                  <details className="hood-corpus-files"><summary id="hood-vocabulary">Vocabulary</summary>
+                  <p className="hood-help">Optional words and phrases to guide criteria and skit generation.</p>
+                  {!settings.vocabulary.length && <p>No vocabulary entries yet.</p>}
+                  {settings.vocabulary.map((entry, index) => (
+                    <div className="hood-entry hood-vocabulary-row" key={entry.id}>
+                      <label>
+                        <input maxLength={100} placeholder="Vocabulary" aria-label={`Vocabulary word ${index + 1}`} value={entry.term} onChange={event => {
+                          const term = event.target.value;
+                          change(current => ({ vocabulary: current.vocabulary.map(row => row.id === entry.id ? { ...row, term } : row) }));
+                        }} />
+                      </label>
+                      <button type="button" aria-label={`Remove vocabulary entry ${index + 1}`}
+                        onClick={() => change(current => ({ vocabulary: current.vocabulary.filter(row => row.id !== entry.id) }))}>Remove</button>
+                    </div>
+                  ))}
+                  <button type="button" disabled={settings.vocabulary.length >= 30} onClick={() => {
+                    const id = crypto.randomUUID();
+                    change(current => ({ vocabulary: [...current.vocabulary, { id, term: '', notes: '' }] }));
+                  }}>Add vocabulary</button>
+                  </details>
+                </section>
+                <section className="hood-card hood-generation" aria-labelledby="hood-generation">
+                  <div><h2 id="hood-generation">Generate 5W1H criteria</h2>
+                  <p className="hood-help">Create suggestions from the corpus text, selected files, and your mini prompt. Existing criteria stay in place.</p></div>
+                  <div className="hood-mini-prompt">
+                    <label htmlFor="hood-criteria-instructions">Mini prompt for AI (optional)</label>
+                    <p id="hood-mini-prompt-help" className="hood-help">Tell the AI what to focus on, the language level, or the question style. This prompt guides all six worksheets and is not shown to students.</p>
+                    <textarea id="hood-criteria-instructions" rows={3} maxLength={4000}
+                      aria-describedby="hood-mini-prompt-help" value={settings.criteriaInstructions}
+                      placeholder="For example: Use A2 German. Focus on the travelers and their journey to Berlin. Keep each question in its correct 5W1H category."
+                      onChange={event => { const criteriaInstructions = event.target.value; change(() => ({ criteriaInstructions })); }} />
+                    <p className="hood-help">Your current prompt is used when you click Generate. Save settings to keep it for later.</p>
+                  </div>
+                  <div className="hood-generation-controls">
+                    <label>Questions per worksheet
+                      <input type="number" min={0} max={12} value={counts.questions} onChange={event => {
+                        const questions = Number(event.target.value);
+                        change(current => ({ generation: { ...current.generation, questions } }));
+                      }} />
+                    </label>
+                    <label>Descriptive sentences per worksheet
+                      <input type="number" min={0} max={12} value={counts.descriptions} onChange={event => {
+                        const descriptions = Number(event.target.value);
+                        change(current => ({ generation: { ...current.generation, descriptions } }));
+                      }} />
+                    </label>
+                    <button type="button" className="hood-primary" disabled={locked} aria-describedby="hood-generation-feedback" onClick={generate}>
+                      {generating ? 'Generating suggestions…' : 'Generate 5W1H criteria'}
+                    </button>
+                  </div>
+                  <p className="hood-help">Choose a total of 1–12 suggestions per worksheet. Each suggestion is checked for its worksheet category. Generation creates drafts; only saved criteria marked “Show to students” appear on the worksheets.</p>
+                  <div id="hood-generation-feedback" aria-live="polite">
+                    {generating && <p role="status" className="hood-help">Reviewing the corpus, generating suggestions, and checking each worksheet’s category…</p>}
+                    {generationError && <p role="alert" className="hood-generation-error">{generationError}</p>}
+                    {!generating && !generationError && !settings.sourceMaterial.trim() && !fileIds.length &&
+                      <p className="hood-help">Start with corpus text, or select an uploaded file using its checkbox. Images also need a topic or scene description.</p>}
+                  </div>
+                  {!validCounts && <p role="alert" className="hood-inline-error">Choose between 1 and 12 questions and descriptive sentences combined.</p>}
+                  {notices.length > 0 && <ul className="hood-generation-notices">{notices.map(note => <li key={note}>{note}</li>)}</ul>}
+                </section>
+
+                <section className="hood-card hood-criteria" aria-labelledby="hood-criteria">
+                  <div className="hood-card-head">
+                    <div><div className="hood-section-label">02 · Review &amp; edit</div><h2 id="hood-criteria">5W1H Criteria</h2></div>
+                    <span className="hood-help">Shared with the six worksheets after saving</span>
+                  </div>
+                  {suggestions && reviewNotices.length > 0 && <div className="hood-review-notices" role="status">
+                    <p>Verified suggestions are ready. Some entries were withheld:</p>
+                    <ul>{reviewNotices.map(note => <li key={note}>{note}</li>)}</ul>
+                  </div>}
+                  <div className="hood-face-nav" aria-label="Criteria categories">
+                    {faces.map(name => (
+                      <button key={name} type="button" className={name === face ? 'hood-face-active' : ''}
+                        aria-pressed={name === face} onClick={() => setFace(name)}>
+                        {faceLabel(name)} <span>{settings.criteria[name].filter(entry => entry.text.trim()).length}</span>
+                        {!!suggestions?.[name]?.length && <small className="hood-pending-count" title="Suggestions awaiting review">+{suggestions[name].length}</small>}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="hood-help">Choose a worksheet, add its criteria, then choose the next worksheet. All categories save together.</p>
+                  {pending.length > 0 && <div className="hood-suggestions">
+                    <div className="hood-card-head"><h3>Suggested for {faceLabel(face)}</h3>
+                      <button type="button" onClick={() => keepSuggestions(pending)}>Keep all for {faceLabel(face)}</button></div>
+                    <p className="hood-help">Awaiting review: {pending.filter(row => row.kind === 'question').length} question(s) · {pending.filter(row => row.kind === 'description').length} descriptive sentence(s)</p>
+                    {pending.map(row => <div className="hood-suggestion" key={row.id}>
+                      <span className="hood-suggestion-kind">{row.kind === 'question' ? 'Question' : 'Description'}</span>
+                      <p>{row.text}</p><div className="hood-actions">
+                        <button type="button" onClick={() => keepSuggestions([row])}>Keep suggestion</button>
+                        <button type="button" onClick={() => setSuggestions(current => ({ ...current, [face]: current[face].filter(item => item.id !== row.id) }))}>Discard</button>
+                      </div>
+                    </div>)}
+                  </div>}
+                  {suggestions && <p className="hood-help">{faces.reduce((total, name) => total + (suggestions[name]?.length || 0), 0)} suggestions awaiting review across all worksheets. Select a worksheet tab to review its suggestions.</p>}
+                  {!entries.length && <p>No criteria for {faceLabel(face)} yet.</p>}
+                  {entries.map((entry, index) => (
+                    <div className="hood-entry" key={entry.id}>
+                      <label htmlFor={'criterion-' + entry.id}>{faceLabel(face)} criterion {index + 1}</label>
+                      <textarea id={'criterion-' + entry.id} value={entry.text} maxLength={500} rows={2}
+                        onChange={event => {
+                          const text = event.target.value;
+                          changeCriteria(rows => rows.map(row => row.id === entry.id ? { ...row, text } : row));
+                        }} />
+                      <div className="hood-actions">
+                        <label className="hood-toggle">
+                          <input type="checkbox" checked={entry.visible} onChange={event => {
+                            const visible = event.target.checked;
+                            changeCriteria(rows => rows.map(row => row.id === entry.id ? { ...row, visible } : row));
+                          }} />
+                          Show to students
+                        </label>
+                        <span className="hood-visibility">{entry.visible ? 'Visible to students' : 'AI only'}</span>
+                        <button type="button" onClick={() => changeCriteria(rows => rows.filter(row => row.id !== entry.id))}
+                          aria-label={`Remove ${face} criterion ${index + 1}`}>Remove</button>
+                      </div>
+                    </div>
+                  ))}
+                  <div className="hood-criteria-actions">
+                  <button type="button" disabled={entries.length >= 12} onClick={() => {
+                    const id = crypto.randomUUID();
+                    changeCriteria(rows => [...rows, { id, text: '', visible: true }]);
+                  }}>Add criterion to {faceLabel(face)}</button>
+                  <button type="button" disabled={!entries.length} onClick={() => changeCriteria(() => [])}>Clear {faceLabel(face)} criteria</button>
+                  <button type="button" onClick={() => setFace(faces[(faces.indexOf(face) + 1) % faces.length])}>
+                    Next worksheet
+                  </button>
+                  </div>
+                </section>
+                <section className="hood-card">
+                  <div className="hood-section-label">03 · Prompt language</div>
+                  <h2>Prompt Instructions</h2>
+                  <p className="hood-help">Instructor-only instructions for generated skits. Use the mini prompt above to guide 5W1H criteria generation.</p>
+                  <label htmlFor="hood-cycle1-scenes">Scenes per Cycle 1 skit</label>
+                  <input id="hood-cycle1-scenes" type="number" min={1} max={6} value={settings.cycle1?.sceneCount || 2}
+                    onChange={event => { const sceneCount = Number(event.target.value); change(current => ({ cycle1: { language: 'German', requiredFaces: [], ...current.cycle1, sceneCount } })); }} />
+                  <fieldset><legend>Required worksheets before Spin</legend><p className="hood-help">Only checked worksheets are required. All others may be blank.</p>
+                    {faces.map(name => <label key={name} style={{ marginRight: '1rem' }}><input type="checkbox" checked={(settings.cycle1?.requiredFaces || []).includes(name)}
+                      onChange={event => { const checked = event.target.checked; change(current => ({ cycle1: { language: 'German', sceneCount: 2, ...current.cycle1, requiredFaces: checked ? [...(current.cycle1?.requiredFaces || []), name] : (current.cycle1?.requiredFaces || []).filter(face => face !== name) } })); }} /> {faceLabel(name)}</label>)}
+                  </fieldset>
+                  <label htmlFor="hood-instructions">Skit generation instructions</label>
+                  <p className="hood-help">Set the language level, tone, and grammar requirements for generated skits. Your existing generation instructions are preserved here.</p>
+                  <textarea id="hood-instructions" rows={5} maxLength={4000} value={settings.adminInstructions}
+                    onChange={event => {
+                      const adminInstructions = event.target.value;
+                      change(() => ({ adminInstructions }));
+                    }} />
+                </section>
+              </fieldset>
+              <div className="hood-actions hood-save">
+                <button type="submit" className="hood-primary" disabled={locked || !dirty || !validCounts}>{busy ? 'Saving…' : 'Save settings'}</button>
+                <button type="button" disabled={locked} onClick={previewSaved}>Preview saved criteria</button>
+                <span role="status">{message || (dirty ? 'Unsaved changes' : '')}</span>
+              </div>
+              {preview && (
+                <section className="hood-card" aria-labelledby="hood-preview">
+                  <h2 id="hood-preview">Saved worksheet preview</h2>
+                  <div className="hood-preview-list">
+                    {faces.map(name => (
+                      <section key={name} aria-label={`${faceLabel(name)} worksheet`}>
+                        <h3>{faceLabel(name)}</h3>
+                        {preview[name]?.length
+                          ? <GuidanceList entries={preview[name]} showHeading={false} />
+                          : <p>No visible criteria.</p>}
+                      </section>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </>
+          )}
+        </form>
+      </main>
+    </div>
+  );
+}

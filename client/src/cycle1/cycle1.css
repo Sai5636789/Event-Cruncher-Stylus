@@ -1,0 +1,41 @@
+.cycle1-workspace { display: contents; color: #172033; text-align: left; }
+.cycle1-workspace button, .cycle1-workspace select, .cycle1-workspace textarea { font: inherit; }
+.cycle1-workspace button { border: 1px solid #315680; border-radius: 5px; padding: .55rem .8rem; background: #f5f8fb; color: #17324d; cursor: pointer; }
+.cycle1-workspace button:disabled { opacity: .55; cursor: default; }
+.cycle1-workspace a { color: #175a86; text-decoration: underline; }
+.cycle1-workspace summary { cursor: pointer; font-weight: 600; padding: .5rem 0; }
+.cycle1-bar, .cycle1-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; }
+.cycle1-bar > div { flex: 1; }
+.cycle1-bar p { margin: .3rem 0; font-size: .88rem; }
+.cycle1-draft { margin-top: 1rem; }
+.cycle1-scene { margin: 1.2rem 0; }
+.cycle1-line { border-top: 1px solid #dce4eb; padding: .8rem 0; overflow-wrap: anywhere; }
+.cycle1-line p { white-space: pre-wrap; line-height: 1.6; margin: .4rem 0; }
+.cycle1-workspace audio { max-width: 100%; height: 36px; }
+.cycle1-workspace video { display: block; width: min(100%, 600px); margin: .7rem 0; }
+.cycle1-muted, .cycle1-original { font-size: .9rem; color: #596a7b; }
+.cycle1-error { color: #892b2b; background: #fff0ed; padding: .8rem; border-radius: 4px; }
+.cycle1-overlay { position: fixed; inset: 0; z-index: 5000; background: #13223488; display: flex; justify-content: center; align-items: center; padding: 2vh 2vw; }
+.cycle1-review { background: #fff; width: min(900px, 96vw); max-height: 94dvh; overflow-y: auto; padding: 1.2rem; border-radius: 8px; box-sizing: border-box; }
+.cycle1-review label { display: block; margin: .6rem 0; font-weight: 600; }
+.cycle1-review textarea { display: block; width: 100%; box-sizing: border-box; padding: .7rem; border: 1px solid #9eafbe; border-radius: 4px; resize: vertical; color: #172033; background: #fff; }
+.cycle1-review > .cycle1-actions { position: sticky; bottom: 0; padding: .7rem 0; background: white; }
+
+
+
+.cycle1-review > p { margin: .7rem 0; line-height: 1.6; }
+
+.cycle1-workspace-actions { margin: 1rem 0; }
+
+.cycle1-x { font-size: 18px; line-height: 1; padding: 4px 10px; margin-left: 8px; }
+
+.cycle1-voices { margin: .8rem 0; padding: .8rem 1rem; border: 1px solid #dce4eb; border-radius: 8px; background: #f7f9fb; }
+.cycle1-voices h3 { margin: 0 0 .3rem; font-size: 1rem; display: flex; align-items: center; gap: .6rem; }
+.cycle1-badge { font-size: .72rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #fbe4ea; color: #7a2e45; border: 1px solid #d9a5b3; }
+.cycle1-voice-list { list-style: none; margin: .6rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: .5rem; }
+.cycle1-voice-list li { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .4rem .6rem; background: white; border: 1px solid #e3e9ef; border-radius: 6px; }
+.cycle1-voice-name { font-weight: 600; overflow-wrap: anywhere; }
+.cycle1-voice-list select { min-width: 9rem; opacity: .65; cursor: not-allowed; }
+
+.cycle1-primary { background: #1e2f52; color: white; border-color: #1e2f52; }
+.cycle1-approve-note { margin: .6rem 0; }

@@ -1,4 +1,5 @@
 {
+  "open_ecs_button": "Open ECS",
   "language_label": "Select a Language:",
   "landing_heading": "{ Welcome to the ECS }",
   "create_account_button": "Create Account",
@@ -14,8 +15,9 @@
   "back_t": "Back",
 
   "cubic_level_title": "Cubic Level",
+  "cosmos_cycle1_instructions": "WELCOME!\n\n• Drag the object to rotate it; click a face to open its worksheet.\n• Enter answers, add files, and save your work.\n• Click the atom icon (Spin) to save your preparation and generate a German skit.\n• Open the draft to generate audio, listen, and review dialogue.\n• Click PPTX to create PowerPoint from the saved script.\n• Click MP4 after generating audio for every dialogue line.\n• Use the grid for a spreadsheet view and the download icon for worksheet data.",
   "cubic_level_instructions": "WELCOME! \n\nHere's how to interact with the object:\n   • Spin the object by clicking and dragging.\n   • Click on a surface to open the corresponding workspace.\n   • Hover over the focused octahedron to view the short and long descriptions of the surface.\n   • Use the \"Insert Files\" button to add files.\n   • Click \"Save\" to save your changes.\n   • Hover over the buttons in the bottom right to discover what simulations and evaluations you can create.\n   • Click the \"XLSX\" grid button in the bottom right corner to view your data in a spreadsheet format.\n   • Click the \"Download\" button in the bottom right corner to download the data and uploaded files.",
-  "criteria_instructions_t": "Criteria Instructions: ",
+  "criteria_instructions_t": "Criteria: ",
 
   "cube_faces": {
     "who": "Who",
@@ -35,7 +37,7 @@
   "unsaved_label": "(unsaved)",
 
   "tooltip_workspace": "THE WORKSPACE",
-  "tooltip_workspace_click": "Restart the rotation.",
+  "tooltip_workspace_click": "Save preparation and Spin a Cycle 1 skit draft.",
   "tooltip_short_desc": "THE SHORT DESCRIPTION",
   "tooltip_short_desc_click": "View the short description / questions for this surface.",
   "tooltip_long_desc": "THE LONG DESCRIPTION",
@@ -133,5 +135,18 @@
 
   "instruction_msg": "This is the app translated!",
   "welcome_msg": "Welcome!",
-  "NavigatorAI": "Navigator AI"
+  "NavigatorAI": "Navigator AI",
+  "speechActs": {
+    "speaker": "Speaker",
+    "utterance": "Speech Act",
+    "title": "Speech Acts",
+    "signIn": "Sign in to add the copied Speech Acts to your What? workspace.",
+    "importing": "Adding the copied Speech Acts to your workspace…",
+    "invalidLink": "This Speech Acts link is invalid.",
+    "importFailed": "The Speech Acts could not be added.",
+    "signInAgain": "Return to login",
+    "openGc": "Open GC Speech Acts",
+    "empty": "This linked GC Recording Space has no saved dialogue.",
+    "unavailable": "Speech Acts are unavailable. Sign in again to refresh them."
+  }
 }

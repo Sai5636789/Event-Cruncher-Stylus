@@ -1,4 +1,5 @@
 {
+  "open_ecs_button": "ECS öffnen",
   "language_label": "Wählen Sie eine Sprache:",
   "landing_heading": "{ Willkommen bei ECS }",
   "create_account_button": "Konto erstellen",
@@ -14,8 +15,9 @@
   "back_t": "Zurück",
 
   "cubic_level_title": "Würfel-Ebene",
+  "cosmos_cycle1_instructions": "WILLKOMMEN!\n\n• Ziehen Sie das Objekt zum Drehen und klicken Sie auf eine Fläche, um das Arbeitsblatt zu öffnen.\n• Geben Sie Antworten ein, fügen Sie Dateien hinzu und speichern Sie Ihre Arbeit.\n• Klicken Sie auf das Atom-Symbol (Spin), um Ihre Vorbereitung zu speichern und einen deutschen Dialog zu erstellen.\n• Öffnen Sie den Entwurf, um Audio zu erzeugen, anzuhören und den Dialog zu überarbeiten.\n• PPTX erstellt eine PowerPoint-Datei aus dem gespeicherten Skript.\n• MP4 erstellt ein Video, sobald alle Dialogzeilen Audio haben.\n• Das Raster öffnet die Tabellenansicht. Das Download-Symbol lädt die Arbeitsblattdaten herunter.",
   "cubic_level_instructions": "WILLKOMMEN! \n\nSo interagierst du mit dem Objekt:\n   • Drehe das Objekt durch Klicken und Ziehen.\n   • Klicke auf eine Fläche, um den zugehörigen Arbeitsbereich zu öffnen.\n   • Bewege die Maus über das fokussierte Oktaeder, um die Kurz- und Langbeschreibung der Fläche zu sehen.\n   • Verwende den \"Dateien einfügen\"-Button, um Dateien hinzuzufügen.\n   • Klicke auf \"Speichern\", um deine Änderungen zu speichern.\n   • Bewege die Maus über die Buttons unten rechts, um verfügbare Simulationen und Auswertungen zu entdecken.\n   • Klicke unten rechts auf den \"XLSX\"-Button, um die Daten im Tabellenformat zu sehen.\n   • Klicke auf den \"Download\"-Button, um die Daten und Dateien herunterzuladen.",
-  "criteria_instructions_t": "Kriterienanweisungen: ",
+  "criteria_instructions_t": "Kriterien: ",
 
   "cube_faces": {
     "who": "Wer",
@@ -35,7 +37,7 @@
   "unsaved_label": "(ungespeichert)",
 
   "tooltip_workspace": "DER ARBEITSBEREICH",
-  "tooltip_workspace_click": "Rotation neu starten.",
+  "tooltip_workspace_click": "Vorbereitung speichern und einen Cycle-1-Entwurf erzeugen.",
   "tooltip_short_desc": "DIE KURZBESCHREIBUNG",
   "tooltip_short_desc_click": "Kurzbeschreibung / Fragen zu dieser Fläche anzeigen.",
   "tooltip_long_desc": "DIE LANGBESCHREIBUNG",
@@ -133,5 +135,18 @@
 
   "instruction_msg": "Diese App ist übersetzt!",
   "welcome_msg": "Willkommen!",
-  "NavigatorAI": "Navigator KI"
+  "NavigatorAI": "Navigator KI",
+  "speechActs": {
+    "speaker": "Sprecher",
+    "utterance": "Sprechakt",
+    "title": "Sprechakte",
+    "signIn": "Melden Sie sich an, um die kopierten Sprechakte zum Was?-Arbeitsbereich hinzuzufügen.",
+    "importing": "Die kopierten Sprechakte werden hinzugefügt…",
+    "invalidLink": "Dieser Sprechakte-Link ist ungültig.",
+    "importFailed": "Die Sprechakte konnten nicht hinzugefügt werden.",
+    "signInAgain": "Zurück zur Anmeldung",
+    "openGc": "GC-Sprechakte öffnen",
+    "empty": "Der verknüpfte GC-Aufnahmeraum enthält keinen gespeicherten Dialog.",
+    "unavailable": "Sprechakte sind nicht verfügbar. Melden Sie sich erneut an."
+  }
 }

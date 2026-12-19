@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import React from 'react';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import TDPLandingPage from './TDPLandingPage';
+import SpeechActsImport from './speechActs/SpeechActsImport';
 import DisplayPage from './DisplayPage';
-import Login from './Login';
-import CreateAccount from './CreateAccount';
+import WorkspaceAccess from './WorkspaceAccess';
 import LandingPage from './LandingPage';
 import Root from './Root';
 import BinaryLevel from './levels/BinaryLevel';
@@ -10,46 +11,53 @@ import TetrahedralLevel from './levels/TetrahedralLevel';
 import Cosmos from './levels/Cosmos';
 import CubicLevel from './levels/CubicLevel';
 import Navigator from './levels/Navigator';
+import UnderTheHood from './project/UnderTheHood';
 import './App.css';
 import './i18n';
 
 
+function WorkspaceRedirect() {
+  const { hash } = useLocation();
+  const destination = hash.includes('speech-acts=')
+    ? '/speech-acts/import' + hash
+    : '/levels/cosmos';
+  return <Navigate to={destination} replace />;
+}
+
+function LegacyEcsRedirect() {
+  const { pathname, search, hash, state } = useLocation();
+  const destination = pathname === '/ecs' || pathname === '/ecs/'
+    ? '/start'
+    : pathname.slice(4);
+  return <Navigate to={{ pathname: destination, search, hash }} state={state} replace />;
+}
+
 function App() {
-  const [backendData, setBackendData] = useState([{}]);
-
-  useEffect(() => {
-    fetch("/api")
-      .then(response => response.json())
-      .then(data => setBackendData(data))
-      .catch(error => console.error("Error fetching data:", error));
-  }, []);
-
   return (
     <Router>
       <div className="App">
-        {/* Display backend data if available */}
-        <div>
-          {typeof backendData.users === 'undefined' ? (
-            <p></p>
-          ) : (
-            backendData.users.map((user, i) => (
-              <p key={i}>{user}</p>
-            ))
-          )}
-        </div>
-        
         {/* Routes */}
         <Routes>
-          <Route path="/" element={<DisplayPage />} />
+          {/* The one sign-in: the landing page is behind it, and ECS and Grammar Cruncher share the account. */}
+          <Route path="/" element={<WorkspaceAccess><TDPLandingPage /></WorkspaceAccess>} />
+          <Route path="/admin" element={<UnderTheHood />} />
+
+          {/* Canonical app URLs have no /ecs prefix. */}
+          <Route path="/start" element={<DisplayPage />} />
+          <Route path="/speech-acts/import" element={<WorkspaceAccess><SpeechActsImport /></WorkspaceAccess>} />
+          <Route path="/ecs/*" element={<LegacyEcsRedirect />} />
           <Route path="/landing-page" element={<LandingPage />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/create-account" element={<CreateAccount />} />
-          <Route path="/root" element={<Root />} />
-          <Route path="/levels/BinaryLevel" element={<BinaryLevel />} />
-          <Route path="/levels/TetrahedralLevel" element={<TetrahedralLevel />} />
-          <Route path="/levels/cosmos" element={<Cosmos />} />
-          <Route path="/levels/CubicLevel" element={<CubicLevel />} />
-          <Route path="/levels/Navigator" element={<Navigator />} />
+          <Route
+  path="/login"
+  element={<WorkspaceRedirect />}
+/>
+          <Route path="/create-account" element={<WorkspaceRedirect />} />
+          <Route path="/root" element={<WorkspaceAccess><Root /></WorkspaceAccess>} />
+          <Route path="/levels/BinaryLevel" element={<WorkspaceAccess><BinaryLevel /></WorkspaceAccess>} />
+          <Route path="/levels/TetrahedralLevel" element={<WorkspaceAccess><TetrahedralLevel /></WorkspaceAccess>} />
+          <Route path="/levels/cosmos" element={<WorkspaceAccess><Cosmos /></WorkspaceAccess>} />
+          <Route path="/levels/CubicLevel" element={<WorkspaceAccess><CubicLevel /></WorkspaceAccess>} />
+          <Route path="/levels/Navigator" element={<WorkspaceAccess><Navigator /></WorkspaceAccess>} />
           {/* End Routes */}
         </Routes>
       </div>

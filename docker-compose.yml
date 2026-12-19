@@ -6,14 +6,22 @@ services:
       context: ./server
       dockerfile: Dockerfile
     ports:
-      - "4000:4000"
+      - "127.0.0.1:4000:4000"
     environment:
+      ECS_LOCAL_ADMIN: "true"
+      NODE_ENV: ${ECS_NODE_ENV:-development}
+      ECS_AUTH_MODE: ${ECS_AUTH_MODE:-dev}
+      ECS_ALLOWED_ORIGINS: ${ECS_ALLOWED_ORIGINS:-}
+      ECS_SHIB_LOGOUT_PATH: ${ECS_SHIB_LOGOUT_PATH:-/Shibboleth.sso/Logout}
+      ECS_SHIB_ISSUER: ${ECS_SHIB_ISSUER:-}
+      ECS_SHIB_PROXY_SECRET: ${ECS_SHIB_PROXY_SECRET:-}
       MYSQL_HOST: ecs-mysql
       MYSQL_USER: root
       MYSQL_PASSWORD: mysql
       MYSQL_DATABASE: ecsdb
     volumes:
       - ./server/server.env:/app/server.env:ro
+      - cycle1-data:/app/data/cycle1
     networks:
       - ecs-net
     restart: unless-stopped
@@ -23,7 +31,7 @@ services:
       context: ./client
       dockerfile: Dockerfile
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       HOST: 0.0.0.0
       BROWSER: none
@@ -39,3 +47,6 @@ networks:
   ecs-net:
     name: ecs-net
     external: true
+
+volumes:
+  cycle1-data:

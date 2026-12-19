@@ -1,0 +1,3 @@
+[submodule "apps/grammar-cruncher"]
+	path = apps/grammar-cruncher
+	url = https://github.com/humanities-ai/Grammar-Cruncher

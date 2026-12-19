@@ -46,7 +46,7 @@ const LandingPage = () => {
     <div className="home-container">
       {/* TOP BAR */}
       <header className="topbar">
-        <Link to="/" className="topbar-left" aria-label="Start Page">
+        <Link to="/start" className="topbar-left" aria-label="Start Page">
           <img src={logo} alt="ECS Logo" className="topbar-logo" />
         </Link>
 
@@ -57,9 +57,9 @@ const LandingPage = () => {
           </button>
 
           <nav className="menu-dropdown" role="menu">
-            <Link to="/" className="menu-item" role="menuitem">{t('start_page_label')}</Link>
-            <Link to="/login" className="menu-item" role="menuitem">{t('login_button')}</Link>
-            <Link to="/create-account" className="menu-item" role="menuitem">{t('create_account_button')}</Link>
+            <Link to="/start" className="menu-item" role="menuitem">{t('start_page_label')}</Link>
+            <Link to="/levels/cosmos" className="menu-item" role="menuitem">{t('open_ecs_button')}</Link>
+
           </nav>
         </div>
       </header>
@@ -118,12 +118,10 @@ const LandingPage = () => {
       </div>
 
       <div className="navigation-buttons">
-        <Link to="/login">
-          <button className="navigation-button">{t('login_button')}</button>
+        <Link to="/levels/cosmos">
+          <button className="navigation-button">{t('open_ecs_button')}</button>
         </Link>
-        <Link to="/create-account">
-          <button className="navigation-button">{t('create_account_button')}</button>
-        </Link>
+
       </div>
 
       <footer className="footer-bar">

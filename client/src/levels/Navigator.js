@@ -1,3 +1,4 @@
+import { workspaceFetch as fetch } from '../project/workspaceFetch';
 import React, { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import "./Navigator.css";
@@ -108,7 +109,7 @@ export default function Navigator() {
     <div className="nav2-page">
       {/* TOP BAR */}
       <header className="topbar">
-        <Link to="/" className="topbar-left" aria-label="Start Page">
+        <Link to="/start" className="topbar-left" aria-label="Start Page">
           <img src={logo} alt="ECS Logo" className="topbar-logo" />
         </Link>
         <div className="topbar-right">
@@ -116,10 +117,9 @@ export default function Navigator() {
             <span className="menu-lines" />
           </button>
           <nav className="menu-dropdown" role="menu">
-            <Link to="/" className="menu-item" role="menuitem">{t("start_page_label")}</Link>
+            <Link to="/start" className="menu-item" role="menuitem">{t("start_page_label")}</Link>
             <Link to="/landing-page" className="menu-item" role="menuitem">{t("landing_page_label")}</Link>
-            <Link to="/login" className="menu-item" role="menuitem">{t("login_button")}</Link>
-            <Link to="/create-account" className="menu-item" role="menuitem">{t("create_account_button")}</Link>
+            <Link to="/levels/cosmos" className="menu-item" role="menuitem">{t("open_ecs_button")}</Link>
             <Link to="/levels/cosmos" className="menu-item" role="menuitem">Cosmos</Link>
           </nav>
         </div>

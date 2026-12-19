@@ -1,8 +1,15 @@
+import Cycle1Workspace from '../cycle1/Cycle1Workspace';
+import { getRecordingContext } from '../project/recordingTab';
+import { workspaceFetch as fetch, workspaceUrl, getWorkspaceIdentity } from '../project/workspaceFetch';
+import SavedScript from '../speechActs/SavedScript';
+import WorksheetEditor from '../project/WorksheetEditor';
+import WorksheetGuidance from '../project/WorksheetGuidance';
+import { requestedFace, faceSearch } from './faceUrl';
 import React, { useEffect, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 import JSZip from "jszip";
 import { saveAs } from "file-saver";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import logo from "../ECS_logo6.png";
 import "../LandingPage.css";
 import * as THREE from "three";
@@ -351,6 +358,7 @@ const FACE_XFORMS = [
 
 // ─── COMPONENT ────────────────────────────────────────────────────────────────
 const Cosmos = () => {
+  const navigate = useNavigate();
   const { t } = useTranslation();
 
   const containerRef = useRef(null);
@@ -383,6 +391,23 @@ const Cosmos = () => {
 
   // UI state
   const [selectedFaceIndex, setSelectedFaceIndex] = useState(null);
+  const previousFaceRef = useRef(null);
+  useEffect(() => {
+    if (previousFaceRef.current === selectedFaceIndex) return;
+    previousFaceRef.current = selectedFaceIndex;
+    const search = faceSearch(window.location.search, selectedFaceIndex);
+    if (search !== window.location.search) {
+      navigate({ pathname: window.location.pathname, search, hash: window.location.hash }, { replace: true });
+    }
+  }, [selectedFaceIndex, navigate]);
+  const cycle1Ref = useRef(null);
+  const pendingAnswersRef = useRef({});
+  const [requiredFaces, setRequiredFaces] = useState([]);
+  useEffect(() => {
+    fetch('/api/project-guidance').then(r => r.ok ? r.json() : null).then(d => { if (d && Array.isArray(d.requiredFaces)) setRequiredFaces(d.requiredFaces); }).catch(() => {});
+  }, []);
+  const [cycle1Busy, setCycle1Busy] = useState(false);
+  const [cycle1Draft, setCycle1Draft] = useState({ hasDraft: false, missingAudio: 0, running: false });
   const [faceTexts, setFaceTexts] = useState({});
   const [inputText, setInputText] = useState("");
   const [faceFiles, setFaceFiles] = useState({});
@@ -504,33 +529,6 @@ const Cosmos = () => {
     }
   };
 
-  const handleSimulate = async () => {
-    setSimulateLoading(true);
-    setIsSimulateModalOpen(true);
-    setSimulateResult(null);
-
-    const allFaceTexts = faceKeys.reduce((acc, key, i) => {
-      acc[key] = (faceTexts[i] || '').trim();
-      return acc;
-    }, {});
-
-    try {
-      const response = await fetch('http://localhost:4000/api/simulate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ faceTexts: allFaceTexts }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Server error');
-      setSimulateResult(data);
-    } catch (err) {
-      console.error('Simulate failed:', err);
-      setSimulateResult({ _error: err.message });
-    } finally {
-      setSimulateLoading(false);
-    }
-  };
-
   const showToast = (msg) => {
     clearTimeout(toastTimerRef.current);
     setToastMessage(msg);
@@ -626,30 +624,6 @@ const Cosmos = () => {
     }
   };
 
-  const handleGenerateVideo = async () => {
-    setVideoLoading(true);
-    setVideoData(null);
-    setIsVideoModalOpen(true);
-    const allFaceTexts = faceKeys.reduce((acc, key, i) => {
-      acc[key] = (faceTexts[i] || '').trim();
-      return acc;
-    }, {});
-    try {
-      const res = await fetch('http://localhost:4000/api/generate-video', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ faceTexts: allFaceTexts }),
-      });
-      const data = await res.json();
-      if (!res.ok || data.error) throw new Error(data.error || 'Server error');
-      setVideoData(data);
-    } catch (err) {
-      setVideoData({ _error: err.message });
-    } finally {
-      setVideoLoading(false);
-    }
-  };
-
   useEffect(() => {
     if (selectedFaceIndex !== null && faceTexts[selectedFaceIndex] !== undefined) {
       setInputText(faceTexts[selectedFaceIndex] || "");
@@ -665,6 +639,16 @@ const Cosmos = () => {
 
   // i18n label keys
   const faceKeys = ["who", "what", "when", "where", "why", "how"];
+  // Spin guard: every required worksheet (or at least one, if none are set) must have text.
+  const filledFace = (face) => {
+    const i = faceKeys.indexOf(face);
+    const text = i === selectedFaceIndex ? inputText : (pendingAnswersRef.current[face] ?? faceTexts[i]);
+    return (text || '').trim().split(/\s+/).filter(Boolean).length >= 5;
+  };
+  const needFaces = requiredFaces.length ? requiredFaces : faceKeys;
+  const missingFaces = needFaces.filter(face => !filledFace(face));
+  const spinReady = cycle1Draft.hasDraft || missingFaces.length === 0;
+  const spinBlockedReason = `Write at least 5 words in each required worksheet first: ${missingFaces.map(f => t(`cube_faces.${f}`)).join(', ')}`;
   const FACES = faceKeys.map((key, i) => ({
     key,
     label: t(`cube_faces.${key}`).toUpperCase() + "?",
@@ -698,18 +682,18 @@ const Cosmos = () => {
   // User / data
   const [userId, setUserId] = useState(null);
   useEffect(() => {
-    const storedUserId = localStorage.getItem("loggedInUserId");
+    const storedUserId = localStorage.getItem("ecsWorkspaceId");
     if (storedUserId) {
       setUserId(storedUserId);
       fetchSavedData(storedUserId);
-      fetch(`http://localhost:4000/api/profile/${storedUserId}`)
+      fetch(`http://localhost:4000/api/workspaces/${storedUserId}`)
         .then(r => r.json())
         .then(d => { if (d.username) setUsername(d.username); })
         .catch(() => {});
-    } else {
-      console.error("User ID not found in localStorage");
     }
   }, []); // eslint-disable-line
+
+
 
   useEffect(() => {
     if (!username) return;
@@ -734,6 +718,7 @@ const Cosmos = () => {
         3: data.where_text || "",
         4: data.why_text || "",
         5: data.how_text || "",
+        ...Object.fromEntries(Object.entries(pendingAnswersRef.current).map(([face, text]) => [faceKeys.indexOf(face), text])),
       });
       const newFaceFiles = {};
       for (let i = 0; i < 6; i++) {
@@ -747,7 +732,7 @@ const Cosmos = () => {
               id: file.id,
               name: file.file_name,
               type: file.file_type,
-              url: `http://localhost:4000/api/avfiles/download/${file.id}`,
+              url: workspaceUrl(`http://localhost:4000/api/avfiles/download/${file.id}`),
             })),
             pending: [],
           };
@@ -766,7 +751,7 @@ const Cosmos = () => {
 
   useEffect(() => {
     try {
-      const stored = localStorage.getItem('ecs_interaction_log');
+      const stored = getWorkspaceIdentity().authMode === 'shibboleth' ? null : sessionStorage.getItem(`ecs_interaction_log:${getWorkspaceIdentity().userId}:${getRecordingContext()}`);
       if (stored) {
         const parsed = JSON.parse(stored);
         interactionLogRef.current = parsed.map(e => ({ ...e, timestamp: new Date(e.timestamp) }));
@@ -777,7 +762,7 @@ const Cosmos = () => {
     const recentSessionStart = last?.type === 'session_start' && new Date(last.timestamp).getTime() > twoMinutesAgo;
     if (!recentSessionStart) {
       interactionLogRef.current.push({ timestamp: new Date(), type: 'session_start' });
-      try { localStorage.setItem('ecs_interaction_log', JSON.stringify(interactionLogRef.current)); } catch {}
+      try { if (getWorkspaceIdentity().authMode !== 'shibboleth') sessionStorage.setItem(`ecs_interaction_log:${getWorkspaceIdentity().userId}:${getRecordingContext()}`, JSON.stringify(interactionLogRef.current)); } catch {}
     }
   }, []);
 
@@ -1082,6 +1067,11 @@ const Cosmos = () => {
       });
     };
 
+    const initialFace = requestedFace(window.location.search);
+    const requestedFaceTimer = initialFace !== -1
+      ? window.setTimeout(() => selectFace(initialFace), 0)
+      : null;
+
     // ── Language change ─────────────────────────────────────────────────────
     const onLang = () => {
       frontMeshes.forEach((m, i) => {
@@ -1127,6 +1117,7 @@ const Cosmos = () => {
 
     // ── Cleanup ─────────────────────────────────────────────────────────────
     return () => {
+      if (requestedFaceTimer !== null) window.clearTimeout(requestedFaceTimer);
       cancelAnimationFrame(rafId);
       i18n.off("languageChanged", onLang);
       renderer.domElement.removeEventListener("wheel", onWheel);
@@ -1178,7 +1169,9 @@ const Cosmos = () => {
   const handleClearConfirm = async () => {
     setShowClearConfirm(false);
     if (!userId) return;
-    await fetch(`http://localhost:4000/api/avdata/clear/${userId}`, { method: "DELETE" });
+    const cleared = await fetch(`http://localhost:4000/api/avdata/clear/${userId}`, { method: "DELETE" });
+    if (!cleared.ok) { showToast('Could not clear worksheet data. Please retry.'); return; }
+    pendingAnswersRef.current = {};
     setFaceTexts({});
     setFaceFiles({});
     setTempFaceFiles({});
@@ -1186,7 +1179,7 @@ const Cosmos = () => {
     setSelectedFaceIndex(null);
     setIsDITextBoxVisible(true);
     interactionLogRef.current = [{ timestamp: new Date(), type: 'session_start' }];
-    try { localStorage.setItem('ecs_interaction_log', JSON.stringify(interactionLogRef.current)); } catch {}
+    try { if (getWorkspaceIdentity().authMode !== 'shibboleth') sessionStorage.setItem(`ecs_interaction_log:${getWorkspaceIdentity().userId}:${getRecordingContext()}`, JSON.stringify(interactionLogRef.current)); } catch {}
   };
 
   const handleSector = async (n) => {
@@ -1229,16 +1222,41 @@ const Cosmos = () => {
   };
 
   // ─── STANDARD HANDLERS (matching CubicLevel) ─────────────────────────────────
+  const saveCycle1Preparation = async () => {
+    const pending = { ...pendingAnswersRef.current };
+    if (selectedFaceIndex !== null) pending[faceKeys[selectedFaceIndex]] = inputText;
+    for (const [face, text] of Object.entries(pending)) {
+      const response = await fetch('/api/avdata/update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ face: `${face}_text`, text }) });
+      if (!response.ok) { const data = await response.json(); throw new Error(data.error || 'Worksheet save failed. Spin has not started.'); }
+      if (pendingAnswersRef.current[face] === text) delete pendingAnswersRef.current[face];
+    }
+    for (const [index, files] of Object.entries(tempFaceFiles)) {
+      if (!files.pending?.length) continue;
+      const form = new FormData(); form.append('face', faceKeys[Number(index)]); files.pending.forEach(file => form.append('files', file));
+      const response = await fetch('/api/avfiles/upload', { method: 'POST', body: form });
+      if (!response.ok) { const data = await response.json(); throw new Error(data.error || 'Attachment save failed. Spin has not started.'); }
+      setTempFaceFiles(current => ({ ...current, [index]: { ...current[index], pending: [] } }));
+    }
+  };
+  const restartCycle1Animation = () => {
+    setSelectedFaceIndex(null); setIsDITextBoxVisible(true); cancelFaceAnimRef.current?.(); autoSpinRef.current = true;
+    const labels = faceKeys.map(key => t(`cube_faces.${key}`).toUpperCase() + '?');
+    frontMeshesRef.current.forEach((mesh, i) => { const old = mesh.material.map; mesh.material.map = makeFaceTex(labels[i], false, false); mesh.material.opacity = .82; mesh.material.needsUpdate = true; if (old && old !== mesh.material.map) old.dispose(); });
+  };
   const handleSave = async () => {
+    if (cycle1Busy) return;
     if (!userId || selectedFaceIndex === null) return;
     const face = faceKeys[selectedFaceIndex];
     const textColumn = `${face}_text`;
 
-    await fetch("http://localhost:4000/api/avdata/update", {
+    const savedAnswer = await fetch("http://localhost:4000/api/avdata/update", {
       method: "POST",
       body: JSON.stringify({ user_id: userId, face: textColumn, text: inputText || "" }),
       headers: { "Content-Type": "application/json" },
     });
+
+    if (!savedAnswer.ok) { showToast('Could not save this worksheet. Please retry.'); return; }
+    delete pendingAnswersRef.current[face];
 
     if (inputText?.trim()) logInteraction('face_text_added', { face, text: inputText });
 
@@ -1248,7 +1266,9 @@ const Cosmos = () => {
       formData.append("user_id", userId);
       formData.append("face", face);
       selectedFiles.forEach((file) => formData.append("files", file));
-      await fetch("http://localhost:4000/api/avfiles/upload", { method: "POST", body: formData });
+      const savedFiles = await fetch("http://localhost:4000/api/avfiles/upload", { method: "POST", body: formData });
+      if (!savedFiles.ok) { showToast('Could not save attachments. Please retry.'); return; }
+      setTempFaceFiles(current => ({ ...current, [selectedFaceIndex]: { ...current[selectedFaceIndex], pending: [] } }));
       logInteraction('face_file_uploaded', { face, files: selectedFiles.map(f => f.name).join(', ') });
     }
 
@@ -1396,6 +1416,8 @@ const Cosmos = () => {
       default:
         break;
     }
+    pendingAnswersRef.current[faceKeys[selectedFaceIndex]] = newText;
+    setFaceTexts(current => ({ ...current, [selectedFaceIndex]: newText }));
     setInputText(newText);
   };
 
@@ -1486,7 +1508,9 @@ const Cosmos = () => {
         newText = `${textBefore}\n${textAfter}`;
         cursorOffset = start + 1;
       }
-      setInputText(newText);
+      pendingAnswersRef.current[faceKeys[selectedFaceIndex]] = newText;
+    setFaceTexts(current => ({ ...current, [selectedFaceIndex]: newText }));
+    setInputText(newText);
       setTimeout(() => { textarea.selectionStart = textarea.selectionEnd = cursorOffset; }, 0);
     }
   };
@@ -1511,7 +1535,7 @@ const Cosmos = () => {
   const logInteraction = (type, details = {}) => {
     const entry = { timestamp: new Date(), type, ...details };
     interactionLogRef.current.push(entry);
-    try { localStorage.setItem('ecs_interaction_log', JSON.stringify(interactionLogRef.current)); } catch {}
+    try { if (getWorkspaceIdentity().authMode !== 'shibboleth') sessionStorage.setItem(`ecs_interaction_log:${getWorkspaceIdentity().userId}:${getRecordingContext()}`, JSON.stringify(interactionLogRef.current)); } catch {}
   };
 
   const generateInteractionLog = () => {
@@ -1680,22 +1704,6 @@ const Cosmos = () => {
       console.error('Save failed:', err);
     } finally {
       setShortDescSaving(false);
-    }
-  };
-
-  const handleToggleLock = async () => {
-    const face = shortDescFace;
-    if (!face || !userId) return;
-    const newLocked = !shortDescLocked;
-    try {
-      const res = await fetch(`http://localhost:4000/api/face-descriptions/${face}/lock`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId, is_locked: newLocked }),
-      });
-      if (res.ok) { setShortDescLocked(newLocked); logInteraction('short_lock_toggled', { face, locked: newLocked }); }
-    } catch (err) {
-      console.error('Lock toggle failed:', err);
     }
   };
 
@@ -1868,21 +1876,6 @@ Return only the long description text for the "${aiLongDescFace}" face, no pream
     }
   };
 
-  const handleToggleLongLock = async () => {
-    if (!longDescFace || !userId) return;
-    const newLocked = !longDescLocked;
-    try {
-      const res = await fetch(`http://localhost:4000/api/face-descriptions/${longDescFace}/long-lock`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId, long_desc_locked: newLocked }),
-      });
-      if (res.ok) { setLongDescLocked(newLocked); logInteraction('long_lock_toggled', { face: longDescFace, locked: newLocked }); }
-    } catch (err) {
-      console.error('Long lock toggle failed:', err);
-    }
-  };
-
   const handleAIShortDescQuery = async () => {
     if (!aiShortDescQuery.trim()) return;
     setAiShortDescLoading(true);
@@ -1982,7 +1975,7 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
         ...prev,
         [faceIndex]: files.map(f => ({
           id: f.id, name: f.file_name, type: f.file_type,
-          url: `http://localhost:4000/api/descfiles/download/${f.id}`,
+          url: workspaceUrl(`http://localhost:4000/api/descfiles/download/${f.id}`),
         })),
       }));
     } catch {}
@@ -2045,19 +2038,8 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
     if (Math.abs(nx) + Math.abs(ny) > 1.0) return;
     if (Math.abs(nx) < 0.34 && Math.abs(ny) < 0.34) return;
     if (mx <= 0 && my <= 0) {
-      // Top-left — restart auto-spin
-      setSelectedFaceIndex(null);
-      setIsDITextBoxVisible(true);
-      cancelFaceAnimRef.current?.();
-      autoSpinRef.current = true;
-      const faceLabels = faceKeys.map((k) => t(`cube_faces.${k}`).toUpperCase() + "?");
-      frontMeshesRef.current.forEach((m, i) => {
-        const old = m.material.map;
-        m.material.map = makeFaceTex(faceLabels[i], false, false);
-        m.material.opacity = 0.82;
-        m.material.needsUpdate = true;
-        if (old && old !== m.material.map) old.dispose();
-      });
+      // Reuse the focused face’s Spin action for Cycle 1.
+      if (spinReady) cycle1Ref.current?.spin(); else showToast(spinBlockedReason);
     } else if (mx > 0 && my <= 0) {
       // Top-right — open short description modal
       handleOpenShortDesc(faceKeys[selectedFaceIndex]);
@@ -2082,22 +2064,24 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
     <div className="tetrahedral-level">
       {/* TOP BAR */}
       <header className="topbar">
-        <Link to="/" className="topbar-left" aria-label="Start Page">
+        <Link to="/start" className="topbar-left" aria-label="Start Page">
           <img src={logo} alt="ECS Logo" className="topbar-logo" />
         </Link>
+
         <div className="topbar-right">
           <button className="menu-button" aria-haspopup="true" aria-expanded="false">
             <span className="menu-lines" />
           </button>
           <nav className="menu-dropdown" role="menu">
-            <Link to="/" className="menu-item" role="menuitem">{t("start_page_label")}</Link>
+            <Link to="/start" className="menu-item" role="menuitem">{t("start_page_label")}</Link>
             <Link to="/landing-page" className="menu-item" role="menuitem">{t("landing_page_label")}</Link>
-            <Link to="/login" className="menu-item" role="menuitem">{t("login_button")}</Link>
-            <Link to="/create-account" className="menu-item" role="menuitem">{t("create_account_button")}</Link>
+            <Link to="/levels/cosmos" className="menu-item" role="menuitem">{t("open_ecs_button")}</Link>
             <Link to="/levels/Navigator" className="menu-item" role="menuitem">{t('NavigatorAI')}</Link>
           </nav>
         </div>
       </header>
+      <Cycle1Workspace ref={cycle1Ref} spinBlocked={spinReady ? '' : spinBlockedReason} beforeSpin={saveCycle1Preparation} onSpinAnimation={restartCycle1Animation}
+        onBusyChange={setCycle1Busy} onDraftStateChange={setCycle1Draft} onReopen={async () => { pendingAnswersRef.current = {}; setTempFaceFiles({}); setSelectedFaceIndex(null); setInputText(''); await fetchSavedData(userId); }} />
 
       {/* Three.js canvas container */}
       <div
@@ -2146,27 +2130,34 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
       {/* Default Instructions Text Box */}
       {isDITextBoxVisible && (
         <div className="text-input-overlay">
-          <InstructionsPanel text={t("cubic_level_instructions")} />
+          <InstructionsPanel text={t("cosmos_cycle1_instructions")} />
         </div>
       )}
 
       {/* Face selected — text panel */}
       {selectedFaceIndex !== null && (
-        <div className="text-input-overlay">
+        <div className="text-input-overlay ecs-worksheet-panel">
           <div className="face-header">
             <h2 className="face-label">
               {t(`cube_faces.${faceKeys[selectedFaceIndex]}`)} ?
             </h2>
           </div>
+          <WorksheetGuidance face={faceKeys[selectedFaceIndex]} />
+          {faceKeys[selectedFaceIndex] === 'what' && <SavedScript />}
 
           <div className="text-area-container">
             <button className="textarea-bullet-btn" onClick={() => formatText("bullet")}>•</button>
             <button className="textarea-numbered-btn" onClick={() => formatText("numbered")}>123</button>
-            <textarea
+            <WorksheetEditor
+              face={faceKeys[selectedFaceIndex]}
               id="tet-text-area"
               value={inputText}
+              disabled={cycle1Busy}
               onChange={(e) => {
-                setInputText(e.target.value);
+                const text = e.target.value;
+                setInputText(text);
+                pendingAnswersRef.current[faceKeys[selectedFaceIndex]] = text;
+                setFaceTexts(current => ({ ...current, [selectedFaceIndex]: text }));
                 setValidationResult(null);
                 setValidationError("");
               }}
@@ -2194,7 +2185,7 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
               <input type="file" onChange={handleFileUpload} style={{ display: "none" }} multiple />
               {t("insert_files_button")}
             </label>
-            <button onClick={handleSave} className="save-button">{t("save_button")}</button>
+            <button onClick={handleSave} className="save-button" disabled={!userId}>{t("save_button")}</button>
           </div>
         </div>
       )}
@@ -2520,23 +2511,7 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
             )}
             {(username === 'admin' || !shortDescLocked) && (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '12px' }}>
-                {username === 'admin' ? (
-                  <button
-                    onClick={handleToggleLock}
-                    style={{
-                      fontSize: '0.78em',
-                      border: '1.5px solid #dde3ee',
-                      borderRadius: '999px',
-                      padding: '3px 12px',
-                      background: shortDescLocked ? '#7f1d1d' : '#fbbf24',
-                      color: shortDescLocked ? '#fff' : '#000',
-                      cursor: 'pointer',
-                      fontWeight: 600,
-                    }}
-                  >
-                    {shortDescLocked ? t("locked") : t("unlocked")}
-                  </button>
-                ) : <span />}
+                <span />
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <label style={{ display: 'flex', alignItems: 'center', cursor: 'pointer', color: '#222' }} title={t("insert_files_tooltip")}>
                     <input type="file" multiple style={{ display: 'none' }} onChange={e => handleDescFileUpload(shortDescFace, 'short', e)} />
@@ -2623,23 +2598,7 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
             )}
             {(username === 'admin' || !longDescLocked) && (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '12px' }}>
-                {username === 'admin' ? (
-                  <button
-                    onClick={handleToggleLongLock}
-                    style={{
-                      fontSize: '0.78em',
-                      border: '1.5px solid #dde3ee',
-                      borderRadius: '999px',
-                      padding: '3px 12px',
-                      background: longDescLocked ? '#7f1d1d' : '#fbbf24',
-                      color: longDescLocked ? '#fff' : '#000',
-                      cursor: 'pointer',
-                      fontWeight: 600,
-                    }}
-                  >
-                    {longDescLocked ? t("locked") : t("unlocked")}
-                  </button>
-                ) : <span />}
+                <span />
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <label style={{ display: 'flex', alignItems: 'center', cursor: 'pointer', color: '#222' }} title={t("insert_files_tooltip")}>
                     <input type="file" multiple style={{ display: 'none' }} onChange={e => handleDescFileUpload(longDescFace, 'long', e)} />
@@ -2932,13 +2891,13 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
         </div>
       )}
 
+      <div className="ecs-workflow-tools" role="group" aria-label="Worksheet and skit actions">
       {/* AI Button — runs wobble evaluation */}
       <button
         className="tet-ai-button tet-ai-button--icon"
         onClick={handleWobbleEvaluate}
         disabled={wobbleLoading}
-        title={t("evaluate_tooltip")}
-        style={{ width: '44px', height: '44px', right: '176px', background: 'transparent', padding: 0 }}
+        aria-label={t("evaluate_tooltip")} title={t("evaluate_tooltip")}
       >
         {wobbleLoading ? (
           <span style={{ fontSize: '0.85rem', fontWeight: 700 }}>...</span>
@@ -2968,18 +2927,18 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
         )}
       </button>
 
-      {/* Simulate Button */}
+      {/* Existing atom button — Cycle 1 Spin */}
       <button
         className="tet-ai-button tet-ai-button--icon"
-        onClick={handleSimulate}
-        disabled={simulateLoading}
-        title={t("simulate_tooltip")}
-        style={{ width: '44px', height: '44px', right: '230px', background: 'transparent', padding: 0 }}
+        onClick={() => cycle1Ref.current?.spin()}
+        disabled={cycle1Busy || cycle1Draft.running || !spinReady}
+        aria-label="Spin — skit workspace"
+        title={!spinReady ? spinBlockedReason : cycle1Draft.hasDraft ? "Spin — open your saved skit, audio and review" : "Spin — save worksheets and generate a German skit"}
       >
-        {simulateLoading ? (
+        {cycle1Busy || cycle1Draft.running ? (
           <span style={{ fontSize: '0.85rem', fontWeight: 700 }}>...</span>
         ) : (
-          <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ width: '38px', height: '38px', marginLeft: '10px' }}>
+          <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ width: '38px', height: '38px' }}>
             {/* outer orbital ring — horizontal ellipse */}
             <ellipse cx="32" cy="32" rx="28" ry="11" stroke="#222" strokeWidth="3" fill="none"/>
             {/* outer orbital ring — tilted ellipse (NW-SE) */}
@@ -2994,34 +2953,30 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
             <polygon points="43,20 43,32 32,38 32,26" stroke="#222" strokeWidth="2.6" strokeLinejoin="round" fill="white"/>
           </svg>
         )}
+        <span className="ecs-tool-caption">Spin</span>
+      </button>
+
+      <button type="button" className="ecs-pptx-tool" aria-label="Create PowerPoint" title={cycle1Draft.hasDraft ? 'Create PowerPoint from the saved skit' : 'Generate a skit with the atom button first'} disabled={cycle1Busy || cycle1Draft.running || !cycle1Draft.hasDraft} onClick={() => cycle1Ref.current?.exportFile('pptx')}>
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M7 2h8l5 5v15H7z"/><path d="M15 2v6h5"/><rect x="2" y="8" width="11" height="11" rx="2" fill="white"/><path d="M6 16v-5h2a1.5 1.5 0 0 1 0 3H6"/></svg>
+        <span className="ecs-tool-caption">PPTX</span>
       </button>
 
       {/* Video Button */}
       <button
-        onClick={handleGenerateVideo}
-        disabled={videoLoading}
-        title={t("video_tooltip")}
-        style={{
-          position: 'fixed', zIndex: 1000, bottom: '50px', right: '284px',
-          width: '42px', height: '42px', borderRadius: '50%',
-          background: '#222',
-          border: 'none', cursor: videoLoading ? 'not-allowed' : 'pointer',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          opacity: videoLoading ? 0.45 : 1,
-          transition: 'transform 0.15s ease, opacity 0.15s ease',
-          boxShadow: '0 2px 8px rgba(0,0,0,0.25)',
-        }}
-        onMouseEnter={e => { if (!videoLoading) e.currentTarget.style.transform = 'translateY(-3px)'; }}
-        onMouseLeave={e => { e.currentTarget.style.transform = ''; }}
+        onClick={() => cycle1Ref.current?.exportFile('mp4')}
+        disabled={cycle1Busy || cycle1Draft.running || !cycle1Draft.hasDraft}
+        aria-label="Create MP4"
+        title={!cycle1Draft.hasDraft ? 'Generate a skit with the atom button first' : cycle1Draft.missingAudio ? `MP4 — generate audio for ${cycle1Draft.missingAudio} remaining lines first` : 'Create MP4 from the saved skit and audio'}
       >
-        {videoLoading ? (
-          <span style={{ color: '#fff', fontSize: '0.7rem', fontWeight: 700 }}>...</span>
+        {cycle1Busy || cycle1Draft.running ? (
+          <span style={{ color: '#222', fontSize: '0.7rem', fontWeight: 700 }}>...</span>
         ) : (
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
             <rect x="2" y="4" width="20" height="16" rx="1.5" stroke="white" strokeWidth="2"/>
             <polygon points="9.5,8.5 9.5,15.5 16.5,12" fill="white"/>
           </svg>
         )}
+        <span className="ecs-tool-caption">MP4</span>
       </button>
 
       {/* Share Simulation Button */}
@@ -3029,16 +2984,7 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
         <button
           onClick={handleShareSim}
           disabled={shareLoading}
-          title={t("share_tooltip")}
-          style={{
-            position: 'fixed', zIndex: 1000, bottom: '50px', right: '128px',
-            width: '38px', height: '38px', background: 'transparent', border: 'none',
-            padding: 0, cursor: shareLoading ? 'not-allowed' : 'pointer',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            opacity: shareLoading ? 0.45 : 1, transition: 'transform 0.15s ease, opacity 0.15s ease',
-          }}
-          onMouseEnter={e => { if (!shareLoading) e.currentTarget.style.transform = 'translateY(-3px)'; }}
-          onMouseLeave={e => { e.currentTarget.style.transform = ''; }}
+          aria-label={t("share_tooltip")} title={t("share_tooltip")}
         >
           {shareLoading ? "..." : (
             <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#222" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -3049,7 +2995,7 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
         </button>
       )}
 
-      <button className="xlsx-button" onClick={handleXLSXClick} title={t("spreadsheet_tooltip")}>
+      <button className="xlsx-button" aria-label={t("spreadsheet_tooltip")} onClick={handleXLSXClick} title={t("spreadsheet_tooltip")}>
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <rect x="3" y="3" width="18" height="18"/>
           <line x1="3" y1="9" x2="21" y2="9"/>
@@ -3058,6 +3004,12 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
           <line x1="15" y1="3" x2="15" y2="21"/>
         </svg>
       </button>
+      {/* Download Button */}
+      <button className="download-button" aria-label={t("download_tooltip")} onClick={handleDownloadClick} title={t("download_tooltip")}>
+        <img src="/images/buttons/downloadButton.jpg" alt="Download Button" className="download-image" />
+      </button>
+      </div>
+
 
       {/* XLSX Modal */}
       {isXlsxModalOpen && (
@@ -3114,10 +3066,7 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
         </div>
       )}
 
-      {/* Download Button */}
-      <button className="download-button" onClick={handleDownloadClick} title={t("download_tooltip")}>
-        <img src="/images/buttons/downloadButton.jpg" alt="Download Button" className="download-image" />
-      </button>
+
 
       {/* FOOTER */}
       <footer className="footer-bar">

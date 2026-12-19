@@ -1,3 +1,7 @@
+import { workspaceFetch as fetch, workspaceUrl } from '../project/workspaceFetch';
+import SavedScript from '../speechActs/SavedScript';
+import WorksheetEditor from '../project/WorksheetEditor';
+import WorksheetGuidance from '../project/WorksheetGuidance';
 import React, { useEffect, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 import JSZip from "jszip";
@@ -209,12 +213,10 @@ const CubicLevel = () => {
   // Fetch userId + data
   const [userId, setUserId] = useState(null);
   useEffect(() => {
-    const storedUserId = localStorage.getItem("loggedInUserId");
+    const storedUserId = localStorage.getItem("ecsWorkspaceId");
     if (storedUserId) {
       setUserId(storedUserId);
       fetchSavedData(storedUserId);
-    } else {
-      console.error("User ID not found in localStorage");
     }
   }, []);
 
@@ -245,7 +247,7 @@ const CubicLevel = () => {
               id: file.id,
               name: file.file_name,
               type: file.file_type,
-              url: `http://localhost:4000/api/avfiles/download/${file.id}`,
+              url: workspaceUrl(`http://localhost:4000/api/avfiles/download/${file.id}`),
             })),
             pending: [],
           };
@@ -686,33 +688,8 @@ materialsRef.current.forEach((mat, i) => {
     setIsDITextBoxVisible(true);
   };
 
-  const handleSaveCriteria = async () => {
-    if (userId !== "1") {
-      console.error("Unauthorized: Only admin (userId = 1) can save criteria.");
-      return;
-    }
-    const faceColumns = ["who_text", "what_text", "when_text", "where_text", "why_text", "how_text"];
-    const faceColumn = faceColumns[selectedFaceIndex];
-    if (!faceColumn) return;
-
-    try {
-      const response = await fetch("http://localhost:4000/api/update-criteria", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          userId,
-          face: faceColumn,
-          text: criteriaInstructions[selectedFaceIndex] || "",
-        }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(`Server Error: ${data.error || "Unknown error"}`);
-      toggleCIModal();
-    } catch (error) {
-      console.error("Error saving criteria:", error);
-    }
-  };
-
+  // Shared criteria are read-only here; instructors edit them in the local admin dashboard.
+  const canEditCriteria = false;
   const handleFileUpload = (event) => {
     const files = Array.from(event.target.files);
     if (files.length > 0 && selectedFaceIndex !== null) {
@@ -889,7 +866,7 @@ materialsRef.current.forEach((mat, i) => {
     <div className="cubic-level">
       {/* TOP BAR */}
       <header className="topbar">
-        <Link to="/" className="topbar-left" aria-label="Start Page">
+        <Link to="/start" className="topbar-left" aria-label="Start Page">
           <img src={logo} alt="ECS Logo" className="topbar-logo" />
         </Link>
         <div className="topbar-right">
@@ -897,10 +874,9 @@ materialsRef.current.forEach((mat, i) => {
             <span className="menu-lines" />
           </button>
           <nav className="menu-dropdown" role="menu">
-            <Link to="/" className="menu-item" role="menuitem">{t('start_page_label')}</Link>
+            <Link to="/start" className="menu-item" role="menuitem">{t('start_page_label')}</Link>
             <Link to="/landing-page" className="menu-item" role="menuitem">{t('landing_page_label')}</Link>
-            <Link to="/login" className="menu-item" role="menuitem">{t('login_button')}</Link>
-            <Link to="/create-account" className="menu-item" role="menuitem">{t('create_account_button')}</Link>
+            <Link to="/levels/cosmos" className="menu-item" role="menuitem">{t('open_ecs_button')}</Link>
           </nav>
         </div>
       </header>
@@ -977,7 +953,7 @@ materialsRef.current.forEach((mat, i) => {
 
       {/* Text Box */}
       {selectedFaceIndex !== null && (
-        <div className="text-input-overlay">
+        <div className="text-input-overlay ecs-worksheet-panel">
           {/* Criteria Instructions Button */}
           <div className="face-header">
             <h2 className="face-label">
@@ -988,15 +964,18 @@ materialsRef.current.forEach((mat, i) => {
               ✱
             </button>
           </div>
+          <WorksheetGuidance face={faceKeys[selectedFaceIndex]} />
+          {faceKeys[selectedFaceIndex] === 'what' && <SavedScript />}
 
           <div className="text-area-container">
-            <textarea
+            <WorksheetEditor
+              face={faceKeys[selectedFaceIndex]}
               id="text-area"
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder={t("placeholder_t")}
-            ></textarea>
+            ></WorksheetEditor>
 
             <div className="file-list">
               {/* Saved Files */}
@@ -1038,7 +1017,7 @@ materialsRef.current.forEach((mat, i) => {
               <input type="file" onChange={handleFileUpload} style={{ display: "none" }} multiple />
               {t("insert_files_button")}
             </label>
-            <button onClick={handleSave} className="save-button">
+            <button onClick={handleSave} className="save-button" disabled={!userId}>
               {t("save_button")}
             </button>
           </div>
@@ -1061,9 +1040,9 @@ materialsRef.current.forEach((mat, i) => {
               className="ci-textbox"
               value={criteriaInstructions[selectedFaceIndex] || ""}
               onChange={(e) => {
-                if (userId === "1") handleCIChange(selectedFaceIndex, e.target.value);
+                if (canEditCriteria) handleCIChange(selectedFaceIndex, e.target.value);
               }}
-              readOnly={userId !== "1"}
+              readOnly={!canEditCriteria}
               placeholder={t("placeholder_none")}
               ref={(textarea) => {
                 if (textarea) {
@@ -1084,11 +1063,6 @@ materialsRef.current.forEach((mat, i) => {
               }}
             ></textarea>
 
-            {userId === "1" && (
-              <button className="ci-save-button" onClick={handleSaveCriteria}>
-                {t("save_button")}
-              </button>
-            )}
           </div>
         </div>
       )}
