@@ -6,6 +6,10 @@
 #   .env             Settings for this stack. Start from docker/vm/.env.example.
 #   server.env       API keys for the AI features (NAVIGATOR_*). Never in an image.
 #   init-ecsdb.sql   Baseline schema, copied from docker/init-ecsdb.sql.
+#   mysql-ca.pem     The database's certificate authority. One-time step, after the
+#                    first `docker compose up -d mysql`:
+#                      docker cp ecs-mysql:/var/lib/mysql/ca.pem ./mysql-ca.pem
+#                    Then start everything with `docker compose up -d`.
 #
 # Every environment-specific value comes from .env, so changing a setting never
 # requires rebuilding an image: edit .env and run `docker compose up -d`.
@@ -54,8 +58,28 @@ services:
       mysql:
         condition: service_healthy
     ports:
-      - "${SERVER_PORT:-4000}:${SERVER_PORT:-4000}"
+      # The API is reached through the client's nginx and the Shibboleth proxy,
+      # so it is published on the VM itself only.
+      - "127.0.0.1:${SERVER_PORT:-4000}:${SERVER_PORT:-4000}"
     environment:
+      # ---- Production safety settings (checked at start-up by productionChecks.js;
+      # the server refuses to start if any of them is missing or unsafe) ----
+      NODE_ENV: production
+      ECS_AUTH_MODE: shibboleth
+      # 64 hex characters shared with the Shibboleth proxy: openssl rand -hex 32
+      ECS_SHIB_PROXY_SECRET: "${ECS_SHIB_PROXY_SECRET:?Set ECS_SHIB_PROXY_SECRET in .env}"
+      # Identity provider that issues the persistent user identifier.
+      ECS_SHIB_ISSUER: "${ECS_SHIB_ISSUER:?Set ECS_SHIB_ISSUER in .env}"
+      # Exact https:// address(es) users open the site on, comma-separated.
+      ECS_ALLOWED_ORIGINS: "${ECS_ALLOWED_ORIGINS:?Set ECS_ALLOWED_ORIGINS in .env}"
+      ECS_SHIB_LOGOUT_PATH: "${ECS_SHIB_LOGOUT_PATH:-/Shibboleth.sso/Logout}"
+      # Inside Docker the client container must reach this port, so listen on all
+      # container interfaces. The published port above is loopback only.
+      ECS_BIND_HOST: "0.0.0.0"
+      # The database is on the private Docker network. Its login needs an encrypted
+      # connection, verified against the database's own certificate authority file.
+      MYSQL_SSL: "true"
+      MYSQL_SSL_CA: /certs/mysql-ca.pem
       MYSQL_HOST: mysql
       MYSQL_USER: "${MYSQL_USER:-ecs}"
       MYSQL_PASSWORD: "${MYSQL_PASSWORD}"
@@ -63,9 +87,11 @@ services:
       SERVER_PORT: "${SERVER_PORT:-4000}"
       # Origin(s) allowed to call the API from a different host, comma-separated.
       # Not consulted when the browser calls the API on the same origin as the client.
-      CLIENT_ORIGIN: "${CLIENT_ORIGIN:-http://localhost:3000}"
+      CLIENT_ORIGIN: "${CLIENT_ORIGIN:-}"
     volumes:
       - ./server.env:/app/server.env:ro
+      - ./mysql-ca.pem:/certs/mysql-ca.pem:ro
+      - ecs-cycle1-data:/app/data/cycle1
     labels:
       - "com.centurylinklabs.watchtower.enable=true"
     networks:
@@ -78,7 +104,9 @@ services:
     depends_on:
       - server
     ports:
-      - "${CLIENT_PORT:-3000}:${CLIENT_PORT:-3000}"
+      # The Shibboleth proxy on the VM connects here. Set CLIENT_BIND to another
+      # address only if the proxy runs on a different machine.
+      - "${CLIENT_BIND:-127.0.0.1}:${CLIENT_PORT:-3000}:${CLIENT_PORT:-3000}"
     environment:
       CLIENT_PORT: "${CLIENT_PORT:-3000}"
       # Empty means the browser calls the API on the same origin as the client.
@@ -113,6 +141,8 @@ services:
 volumes:
   ecs-mysql-data:
     name: ecs-mysql-data
+  ecs-cycle1-data:
+    name: ecs-cycle1-data
 
 networks:
   ecs-net:
