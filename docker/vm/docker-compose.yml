@@ -80,6 +80,8 @@ services:
       # connection, verified against the database's own certificate authority file.
       MYSQL_SSL: "true"
       MYSQL_SSL_CA: /certs/mysql-ca.pem
+      # German skit audio comes from the tts container below.
+      TTS_BASE_URL: "${TTS_BASE_URL:-http://tts:8000/v1}"
       MYSQL_HOST: mysql
       MYSQL_USER: "${MYSQL_USER:-ecs}"
       MYSQL_PASSWORD: "${MYSQL_PASSWORD}"
@@ -119,6 +121,22 @@ services:
     networks:
       - ecs-net
 
+  tts:
+    image: "${ECS_TTS_IMAGE:-ghcr.io/humanities-ai/ecs-tts:latest}"
+    container_name: ecs-tts
+    restart: unless-stopped
+    # No published port: only the server, on the private network, can reach it.
+    environment:
+      TTS_LANGUAGE: "${TTS_LANGUAGE:-de}"
+      TTS_DEVICE: "${TTS_DEVICE:-auto}"
+    volumes:
+      # Model files (several GB) download on first use and are kept here.
+      - ecs-tts-models:/models
+    # Deliberately NOT labeled for Watchtower: a rebuild is large. Update it by hand
+    # (docker compose pull tts && docker compose up -d tts) when the tts/ folder changes.
+    networks:
+      - ecs-net
+
   watchtower:
     # Maintained fork; the original containrrr/watchtower was archived in
     # December 2025 and does not work with Docker Engine 29 or newer.
@@ -143,6 +161,8 @@ volumes:
     name: ecs-mysql-data
   ecs-cycle1-data:
     name: ecs-cycle1-data
+  ecs-tts-models:
+    name: ecs-tts-models
 
 networks:
   ecs-net:

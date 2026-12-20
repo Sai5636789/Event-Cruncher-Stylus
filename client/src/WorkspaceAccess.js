@@ -1,7 +1,7 @@
 import { prepareRecordingTab } from './project/recordingTab';
 import DevLogin from './DevLogin';
 import React, { useEffect, useState } from 'react';
-import { setWorkspaceIdentity, getWorkspaceIdentity, subscribeWorkspaceIdentity, verifyWorkspaceIdentity, concealWorkspace, logoutWorkspace, reopenWorkspace } from './project/workspaceFetch';
+import { workspaceFetch, setWorkspaceIdentity, getWorkspaceIdentity, subscribeWorkspaceIdentity, verifyWorkspaceIdentity, concealWorkspace, logoutWorkspace, reopenWorkspace } from './project/workspaceFetch';
 
 let pendingWorkspace;
 function openWorkspace() {
@@ -72,6 +72,18 @@ export default function WorkspaceAccess({ children }) {
     });
     return () => { cancelled = true; };
   }, [attempt]);
+  const [clearing, setClearing] = useState(false);
+  async function clearEverything() {
+    if (!window.confirm('Clear everything in your account?\n\nThis permanently deletes ALL your worksheet answers, Spin drafts, recordings, and the audio, PPTX and MP4 files that were generated. It cannot be undone.')) return;
+    setClearing(true);
+    try {
+      const response = await workspaceFetch('/api/workspace/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: 'CLEAR' }) });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Could not clear your data.');
+      try { Object.keys(window.sessionStorage).filter(key => /^(tdp_tab_v1:|ecs_)/.test(key)).forEach(key => window.sessionStorage.removeItem(key)); } catch (_) {}
+      window.location.assign('/');
+    } catch (reason) { window.alert(reason.message); setClearing(false); }
+  }
   if (identity.signedOut) return <main className="ecs-workspace-logout-card">
     <h1>{identity.pending ? 'Signing out…' : identity.logoutFailed ? 'Logout needs to finish' : 'You are signed out'}</h1>
     {identity.error && <p role="alert">{identity.error}</p>}
@@ -85,6 +97,7 @@ export default function WorkspaceAccess({ children }) {
   if (error) return <main><p role="alert">{error}</p><button onClick={() => setAttempt(value => value + 1)}>Try again</button></main>;
   if (!drafts) return <p role="status">Opening ECS…</p>;
   return <><header className="ecs-workspace-session-bar">
+    <button type="button" disabled={clearing} onClick={clearEverything} title="Delete all your worksheets, Spin drafts, recordings, audio, PPTX and MP4 files">{clearing ? 'Clearing…' : 'Clear everything'}</button>
     <button type="button" onClick={logoutWorkspace}>Log out</button>
   </header><p role="status" hidden={!identity.checking}>Verifying your university account…</p><div hidden={identity.checking}>{children}</div></>;
 }

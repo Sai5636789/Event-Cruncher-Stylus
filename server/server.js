@@ -93,6 +93,7 @@ installSpeechActs(app, db.promise(), authenticateWorkspace);
 workspaceIdentity.installDevLogin(app);
 require('./workspaceOpen').installWorkspaceOpen(app, workspaceIdentity);
 installWorkspaceRecordingStore(app, db.promise(), authenticateWorkspace);
+require('./resetData').installResetData(app, db.promise(), authenticateWorkspace);
 require('./workspaceLogout').installWorkspaceLogout(app, workspaceIdentity, authenticateWorkspace);
 require('./drafts').installDrafts(app, db.promise(), authenticateWorkspace);
 app.get('/api/workspace/session', authenticateWorkspace, (req, res) => {

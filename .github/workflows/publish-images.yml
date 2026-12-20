@@ -43,6 +43,9 @@ jobs:
           - name: ecs-client
             context: ./client
             dockerfile: ./client/Dockerfile.prod
+          - name: ecs-tts
+            context: ./tts
+            dockerfile: ./tts/Dockerfile
 
     steps:
       - name: Check out repository

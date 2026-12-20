@@ -19,6 +19,12 @@ services:
       MYSQL_USER: root
       MYSQL_PASSWORD: mysql
       MYSQL_DATABASE: ecsdb
+      # MySQL 8.4 asks for an encrypted connection the first time after it restarts.
+      # Development only: encrypted, but the throwaway local certificate is not verified.
+      MYSQL_SSL: "true"
+      MYSQL_SSL_REJECT_UNAUTHORIZED: "false"
+      # German skit audio comes from the tts container below.
+      TTS_BASE_URL: "${TTS_BASE_URL:-http://tts:8000/v1}"
       SERVER_PORT: "${SERVER_PORT:-4000}"
     volumes:
       - ./server/server.env:/app/server.env:ro
@@ -49,10 +55,25 @@ services:
       - ecs-net
     restart: unless-stopped
 
+  # Chatterbox German speech (the only text-to-speech engine). Needs about 5 GB of memory
+  # when generating; the model loads on the first request.
+  tts:
+    build:
+      context: ./tts
+    environment:
+      TTS_LANGUAGE: de
+    volumes:
+      - ecs-tts-models:/models
+    networks:
+      - ecs-net
+    restart: unless-stopped
+
 networks:
   ecs-net:
     name: ecs-net
     external: true
 
 volumes:
+  ecs-tts-models:
+    name: ecs-tts-models
   cycle1-data:

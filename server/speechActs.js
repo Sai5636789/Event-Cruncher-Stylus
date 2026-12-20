@@ -1,7 +1,10 @@
 const { recordingContext } = require('./recordingContext');
 const { speechActsText } = require('./speechActsText');
 const { createHash, randomBytes } = require('node:crypto');
+const fs = require('node:fs/promises');
+const path = require('node:path');
 
+const WAIT_MS = 20000;
 const TOKEN = /^[a-f0-9]{64}$/;
 const identifier = value => typeof value === 'string' && /^[\w-]{1,128}$/.test(value);
 const digest = token => createHash('sha256').update(token).digest();
@@ -24,7 +27,7 @@ function readSnapshot(body) {
         ...(body.scriptText !== undefined ? { scriptText: body.scriptText } : {}) };
 }
 
-function installSpeechActs(app, db, workspaceAuth) {
+function installSpeechActs(app, db, workspaceAuth, speak = require('./cycle1Providers').synthesize, options = {}) {
     let schemaReady;
     function ensureSchema() {
         if (!schemaReady) {
@@ -140,6 +143,115 @@ function installSpeechActs(app, db, workspaceAuth) {
             const preview = typeof snapshot === 'string' ? JSON.parse(snapshot) : snapshot;
             res.json({ imported: !!preview, userId: req.speechActsUser, contextId: req.recordingContext, sourceScriptId: null, lines: [], ...preview });
         } catch (error) { next(error); }
+    });
+
+    // Reference voice: the same German Chatterbox voice the skit uses, so a student can hear a line before recording it.
+    // Lines are generated ahead of time by a background queue (one at a time, the model is slow on a CPU) and kept
+    // on disk, so pressing play is instant and the audio survives restarts. Identical text is generated once for everyone.
+    const cacheDir = path.resolve(options.cacheDir || process.env.ECS_SPEECH_CACHE || path.join(process.env.ECS_CYCLE1_STORAGE || path.join(__dirname, 'data/cycle1'), 'speech-cache'));
+    const keyOf = text => createHash('sha256').update(text).digest('hex');
+    const normalize = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+    const memory = new Map();          // key -> wav, small LRU in front of the disk
+    const jobs = new Map();            // key -> { text, promise, started } for lines waiting or being generated
+    const waiting = [];                // keys not started yet: lines a student pressed play on first (in click order), then the rest
+    const urgent = new Set();          // keys of waiting lines a student asked for
+    const failed = new Map();          // key -> time of the last failure, so a broken service is not hammered
+    let working = false;
+
+    async function cached(key) {
+        if (memory.has(key)) return memory.get(key);
+        try {
+            const wav = await fs.readFile(path.join(cacheDir, key + '.wav'));
+            remember(key, wav);
+            return wav;
+        } catch { return null; }
+    }
+    function remember(key, wav) { memory.set(key, wav); if (memory.size > 50) memory.delete(memory.keys().next().value); }
+    async function keep(key, wav) {
+        remember(key, wav);
+        try { await fs.mkdir(cacheDir, { recursive: true }); const file = path.join(cacheDir, key + '.wav'); await fs.writeFile(file + '.tmp', wav); await fs.rename(file + '.tmp', file); }
+        catch (error) { console.error('Speech cache write:', error.code || error.name); }
+    }
+    function enqueue(text, asked) {
+        const key = keyOf(text);
+        let job = jobs.get(key);
+        if (!job) {
+            let resolve, reject;
+            const promise = new Promise((ok, no) => { resolve = ok; reject = no; });
+            promise.catch(() => {});
+            job = { text, promise, resolve, reject };
+            jobs.set(key, job);
+            waiting.push(key);
+        }
+        if (asked && !urgent.has(key)) {
+            // Behind earlier play requests, ahead of background preparation: first come, first served.
+            const at = waiting.indexOf(key);
+            if (at >= 0) {
+                waiting.splice(at, 1);
+                let place = 0;
+                while (place < waiting.length && urgent.has(waiting[place])) place++;
+                waiting.splice(place, 0, key);
+                urgent.add(key);
+            }
+        }
+        work();
+        return job.promise;
+    }
+    async function work() {
+        if (working) return;
+        working = true;
+        try {
+            while (waiting.length) {
+                const key = waiting.shift(), job = jobs.get(key);
+                urgent.delete(key);
+                try {
+                    const hit = await cached(key);
+                    const wav = hit || await speak(job.text);
+                    if (!hit) await keep(key, wav);
+                    failed.delete(key);
+                    job.resolve(wav);
+                } catch (error) { failed.set(key, Date.now()); job.reject(error); }
+                finally { jobs.delete(key); }
+            }
+        } finally { working = false; }
+    }
+    const readTexts = list => [...new Set((Array.isArray(list) ? list : []).map(normalize).filter(text => text && text.length <= 1000))].slice(0, 60);
+
+    // Tell the server which lines the student has; it generates the missing ones in the background.
+    app.post('/api/speech-acts/prepare', authenticate, async (req, res, next) => {
+        try {
+            const texts = readTexts(req.body?.lines);
+            const status = [];
+            for (const text of texts) {
+                const key = keyOf(text);
+                if (await cached(key)) { status.push('ready'); continue; }
+                if (failed.has(key) && Date.now() - failed.get(key) < 60000) { status.push('failed'); continue; }
+                enqueue(text, false);
+                status.push('preparing');
+            }
+            res.json({ lines: texts, status });
+        } catch (error) { next(error); }
+    });
+
+    // Play: instant when prepared; otherwise this line jumps the queue and the request waits for it.
+    app.post('/api/speech-acts/speak', authenticate, async (req, res, next) => {
+        const text = normalize(req.body?.text);
+        if (!text) return res.status(400).json({ error: 'Write a line first.' });
+        if (text.length > 1000) return res.status(400).json({ error: 'This line is too long to read aloud (1000 characters max).' });
+        try {
+            const key = keyOf(text);
+            let wav = await cached(key);
+            if (!wav) {
+                // Do not hold the connection for a long queue (proxies cut idle requests): wait a short while, then
+                // answer "preparing" and let the page ask again. The line keeps its place in the queue meanwhile.
+                const job = enqueue(text, true);
+                wav = await Promise.race([job, new Promise(resolve => setTimeout(resolve, options.waitMs || WAIT_MS, null))]);
+                if (!wav) return res.status(202).json({ status: 'preparing' });
+            }
+            res.set('Content-Type', 'audio/wav').send(wav);
+        } catch (error) {
+            res.status(error.code === 'TTS_UNREACHABLE' ? 503 : 502).json({ error: error.message || 'Could not generate the voice.' });
+        }
     });
 
     app.use('/api/speech-acts', (error, req, res, next) => {

@@ -6,7 +6,7 @@ const { PDFParse } = require('pdf-parse');
 const { assertDocumentLimits } = require('./archiveLimits');
 const { recordingContext } = require('./recordingContext');
 const { FACES, hash, validateGenerated, linesOf, recordingDraft, reviseScript, engineMessages } = require('./cycle1Model');
-const { createEngine1, kokoroConfig, synthesize } = require('./cycle1Providers');
+const { createEngine1, ttsConfig, synthesize } = require('./cycle1Providers');
 const media = require('./cycle1Media');
 const SCHEMA = [
 ...require('./worksheetTabs').SCHEMA,
@@ -24,7 +24,7 @@ const parse = value => typeof value === 'string' ? JSON.parse(value) : value;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 function problem(status, message) { const error = new Error(message); error.status = status; throw error; }
 function installCycle1(app, db, authenticate, loadSettings, protection, options = {}) {
-    const env = options.env || process.env, engine = options.engine || createEngine1(env), speak = options.synthesize || ((text, voice) => synthesize(text, voice, env));
+    const env = options.env || process.env, engine = options.engine || createEngine1(env), speak = options.synthesize || ((text) => synthesize(text, env));
     const root = path.resolve(options.storageRoot || env.ECS_CYCLE1_STORAGE || path.join(__dirname, 'data/cycle1'));
     let ready;
     const ensure = () => ready || (ready = (async () => { for (const sql of SCHEMA) await db.query(sql); await fs.mkdir(root, { recursive: true }); })().catch(error => { ready = null; throw error; }));
@@ -50,16 +50,16 @@ function installCycle1(app, db, authenticate, loadSettings, protection, options 
         const [rows] = await db.execute('SELECT script, inputs, editor_id, created_at FROM cycle1_versions WHERE project_id = ? AND version = ?', [p.id, number]);
         if (!rows.length) problem(404, 'Script version not found.'); return { ...rows[0], script: parse(rows[0].script), inputs: parse(rows[0].inputs) };
     }
-    function voiceFor(script, line) { const voices = kokoroConfig(env).voices; return voices[script.cast.findIndex(s => s.id === line.speakerId) % voices.length] || ''; }
-    const audioHash = (line, voice) => { const config = kokoroConfig(env); return hash(JSON.stringify([line.text, 'kokoro', config.baseURL, config.model, env.KOKORO_LANGUAGE_CODE || '', voice])); };
+    function voiceFor() { return ttsConfig(env).voice; }
+    const audioHash = (line, voice) => { const config = ttsConfig(env); return hash(JSON.stringify([line.text, 'chatterbox', config.model, config.language, voice])); };
     async function summary(p) {
-        const config = kokoroConfig(env);
-        if (!p.current_version) return { project: { id: p.id, title: p.title, version: 0, busy: !!p.busy_token && new Date(p.busy_until) > new Date() }, script: null, audio: [], exports: [], kokoro: { configured: config.configured, prototype: !config.germanVerified } };
+        const config = ttsConfig(env);
+        if (!p.current_version) return { project: { id: p.id, title: p.title, version: 0, busy: !!p.busy_token && new Date(p.busy_until) > new Date() }, script: null, audio: [], exports: [], tts: { configured: config.configured, engine: config.engine } };
         const current = await version(p), original = await version(p, current.inputs.originalVersion || 1);
         const [assets] = await db.execute('SELECT id, version, kind, line_id, source_hash, voice, provider, status, error, created_at FROM cycle1_assets WHERE project_id = ? ORDER BY created_at DESC, id DESC', [p.id]);
         return { project: { id: p.id, title: p.title, version: p.current_version, reviewedVersion: p.reviewed_version, busy: !!p.busy_token && new Date(p.busy_until) > new Date() }, script: current.script, original: original.script, editorId: current.editor_id, editedAt: current.created_at,
             audio: linesOf(current.script).map(line => { const voice = voiceFor(current.script, line), sourceHash = audioHash(line, voice); const matches = assets.filter(a => a.kind === 'audio' && a.line_id === line.id && a.source_hash === sourceHash); const found = matches.find(a => a.status === 'ready') || matches[0]; return { lineId: line.id, voice, status: found?.status || 'missing', assetId: found?.status === 'ready' ? found.id : null, error: found?.error || null }; }),
-            exports: assets.filter(a => a.kind === 'pptx' || a.kind === 'mp4'), kokoro: { configured: config.configured, prototype: !config.germanVerified } };
+            exports: assets.filter(a => a.kind === 'pptx' || a.kind === 'mp4'), tts: { configured: config.configured, engine: config.engine } };
     }
     async function acquire(p) {
         const token = randomUUID();
@@ -92,7 +92,7 @@ function installCycle1(app, db, authenticate, loadSettings, protection, options 
     }
     async function putAsset(p, kind, sourceHash, extra = {}) {
         const id = randomUUID();
-        await db.execute('INSERT INTO cycle1_assets (id, project_id, version, kind, line_id, source_hash, voice, provider, status, metadata) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [id, p.id, p.current_version, kind, extra.lineId || null, sourceHash, extra.voice || null, kind === 'audio' ? 'kokoro' : 'backend', 'generating', JSON.stringify(extra.metadata || {})]); return id;
+        await db.execute('INSERT INTO cycle1_assets (id, project_id, version, kind, line_id, source_hash, voice, provider, status, metadata) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [id, p.id, p.current_version, kind, extra.lineId || null, sourceHash, extra.voice || null, kind === 'audio' ? 'chatterbox' : 'backend', 'generating', JSON.stringify(extra.metadata || {})]); return id;
     }
     async function finishAsset(id, key) { await db.execute("UPDATE cycle1_assets SET status = 'ready', storage_key = ?, error = NULL WHERE id = ?", [key, id]); }
     async function failAsset(id) { await db.execute("UPDATE cycle1_assets SET status = 'failed', error = 'This step failed. Retry from the saved script.' WHERE id = ?", [id]); }
@@ -255,8 +255,7 @@ function installCycle1(app, db, authenticate, loadSettings, protection, options 
             const voice = voiceFor(current.script, line), sourceHash = audioHash(line, voice);
             const [previous] = await db.execute("SELECT id FROM cycle1_assets WHERE project_id = ? AND kind = 'audio' AND line_id = ? AND source_hash = ? AND status = 'ready' LIMIT 1", [p.id, line.id, sourceHash]);
             if (!previous.length) {
-                if (!kokoroConfig(env).configured) problem(503, 'Configure NAVIGATOR_KOKORO_API_KEY or the existing Claude key for UF Kokoro. Custom endpoints also need KOKORO_BASE_URL and KOKORO_VOICE.');
-                id = await putAsset(p, 'audio', sourceHash, { lineId: line.id, voice, metadata: { text: line.text, prototype: !kokoroConfig(env).germanVerified } });
+                id = await putAsset(p, 'audio', sourceHash, { lineId: line.id, voice, metadata: { text: line.text } });
                 const key = id + '.wav'; await fs.writeFile(location(key), await speak(line.text, voice)); await media.duration(location(key)); await finishAsset(id, key);
             }
         } catch (error) { if (id) await failAsset(id); throw error; } finally { await release(p.id, token); }

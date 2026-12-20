@@ -19,7 +19,18 @@ async function requestSettings({ data, signal } = {}) {
   return result;
 }
 
+async function clearAllStudents() {
+  const typed = window.prompt('This permanently deletes EVERY student\'s worksheet answers, Spin drafts, recordings, and all generated audio, PPTX and MP4 files. Student accounts and your settings are kept.\n\nType CLEAR ALL STUDENTS to continue.');
+  if (typed === null) return 'Cancelled.';
+  if (typed.trim() !== 'CLEAR ALL STUDENTS') return 'Not cleared: the confirmation text did not match.';
+  const response = await fetch('/api/admin/reset-all-students', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: 'CLEAR ALL STUDENTS' }) });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) return result.error || 'Could not clear the students\' data.';
+  return `Cleared. Removed ${result.files} generated file${result.files === 1 ? '' : 's'} and ${Object.values(result.removed || {}).reduce((sum, n) => sum + n, 0)} saved records.`;
+}
+
 export default function UnderTheHood() {
+  const [wipeStatus, setWipeStatus] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [project, setProject] = useState(null);
   const [settings, setSettings] = useState(null);
@@ -359,6 +370,12 @@ export default function UnderTheHood() {
             </>
           )}
         </form>
+        <section className="hood-card hood-danger" aria-labelledby="hood-danger">
+          <h2 id="hood-danger">Clear all students</h2>
+          <p>Deletes every student's worksheet answers, Spin drafts, recordings, and generated audio, PPTX and MP4 files. Student accounts and these instructor settings are kept. This cannot be undone.</p>
+          <button type="button" className="hood-danger-button" disabled={locked} onClick={async () => { setWipeStatus('Clearing…'); try { setWipeStatus(await clearAllStudents()); } catch { setWipeStatus('Could not reach the server.'); } }}>Clear all students' data</button>
+          <span role="status"> {wipeStatus}</span>
+        </section>
       </main>
     </div>
   );

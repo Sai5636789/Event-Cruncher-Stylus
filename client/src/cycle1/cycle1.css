@@ -29,13 +29,6 @@
 
 .cycle1-x { font-size: 18px; line-height: 1; padding: 4px 10px; margin-left: 8px; }
 
-.cycle1-voices { margin: .8rem 0; padding: .8rem 1rem; border: 1px solid #dce4eb; border-radius: 8px; background: #f7f9fb; }
-.cycle1-voices h3 { margin: 0 0 .3rem; font-size: 1rem; display: flex; align-items: center; gap: .6rem; }
-.cycle1-badge { font-size: .72rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #fbe4ea; color: #7a2e45; border: 1px solid #d9a5b3; }
-.cycle1-voice-list { list-style: none; margin: .6rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: .5rem; }
-.cycle1-voice-list li { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .4rem .6rem; background: white; border: 1px solid #e3e9ef; border-radius: 6px; }
-.cycle1-voice-name { font-weight: 600; overflow-wrap: anywhere; }
-.cycle1-voice-list select { min-width: 9rem; opacity: .65; cursor: not-allowed; }
 
 .cycle1-primary { background: #1e2f52; color: white; border-color: #1e2f52; }
 .cycle1-approve-note { margin: .6rem 0; }

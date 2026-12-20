@@ -193,3 +193,8 @@
 
 .hood-review-notices { padding: .8rem 1rem; background: #fff9e9; border: 1px solid #dfce98; border-radius: 5px; color: #63501c; font-size: .9rem; line-height: 1.6; }
 .hood-review-notices ul { padding-left: 1.1rem; margin-top: .4rem; }
+
+.hood-danger { border-color: #d9a5b3; }
+.hood-danger h2 { color: #8a1f3a; }
+.hood-danger-button { padding: 8px 16px; border: 1px solid #8a1f3a; border-radius: 6px; background: #fff; color: #8a1f3a; cursor: pointer; }
+.hood-danger-button:hover:not(:disabled) { background: #8a1f3a; color: #fff; }

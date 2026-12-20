@@ -24,21 +24,14 @@ The page header has no Cycle 1 menu or draft controls. The existing bottom **ato
 
 The database is shared infrastructure, with student records partitioned by workspace and tab; instructor criteria remain common assignment guidance. Existing saved records are not deleted. Closing a tab does not delete them, but the current interface does not list other tabs' saved projects or provide a recovery picker after a tab is closed. University identity remains the authorization boundary; real Shibboleth integration still needs deployment acceptance testing.
 
-## Kokoro configuration
+## Speech configuration (Chatterbox)
 
-UF Kokoro uses the same OpenAI-compatible gateway and Bearer authentication interface as Claude: `https://api.ai.it.ufl.edu/v1/audio/speech`. The default model is `kokoro` and voice is `af_heart`, matching [UF's example](https://docs.ai.it.ufl.edu/docs/navigator_models/models/kokoro/).
+German audio is the only speech engine and comes from the Chatterbox container in `tts/` (see `tts/README.md`). It has one built-in German voice, so there is no voice selection. The server calls `POST {TTS_BASE_URL}/audio/speech` with the line text (stage directions are excluded) and saves the returned WAV per line; MP4 export uses those clips.
 
-The backend uses `KOKORO_API_KEY` if set, otherwise `NAVIGATOR_KOKORO_API_KEY`, otherwise the existing `NAVIGATOR_CLAUDE_API_KEY` for the UF gateway. The selected token must have access to the Kokoro model. No copying of credentials into client code or prompts is needed. To use a separate key, add `NAVIGATOR_KOKORO_API_KEY=your_key` to `server/server.env`. The example variable names are in `server/cycle1.env.example`; actual credentials must not be committed.
+- `TTS_BASE_URL`: defaults to `http://tts:8000/v1` (the compose service). Must be http(s) without credentials.
+- `TTS_API_KEY`: optional bearer token, if the tts service is started with `TTS_API_KEY`.
 
-UF's documented MP3 response is converted to WAV with FFmpeg for saved per-line clips and MP4 export. Requests use model, input, voice, response_format and speed; stage directions are excluded. Failures preserve the saved script and allow a per-line retry.
-
-Optional overrides:
-
-- `KOKORO_BASE_URL`: an alternative OpenAI-compatible base URL ending in `/v1`. Custom endpoints use WAV output and must provide `KOKORO_VOICE`. University credentials are never automatically forwarded to custom hosts; set `KOKORO_API_KEY` explicitly if that endpoint requires authentication.
-- `KOKORO_VOICE` or comma-separated `KOKORO_VOICES`: compatible voice names, assigned by saved cast order.
-- `KOKORO_MODEL`: defaults to `kokoro`.
-- `KOKORO_LANGUAGE_CODE`: optional, only for endpoints that document the override. It does not itself add German support.
-- `KOKORO_GERMAN_VERIFIED`: leave `false` until a German speaker has checked this endpoint and voice. Audio remains clearly labelled as unverified prototype audio.
+The first request after the container starts loads the model, which can take a minute on a CPU; later lines take roughly 20-40 seconds each. Audio generation fails with a retryable message when the container is not reachable.
 
 Restart the server after changing settings. Restoring saved work does not generate new speech or skits. Engine 1 continues to use `NAVIGATOR_CLAUDE_API_KEY`; optional `ECS_ENGINE1_MODEL` defaults to `claude-4.6-sonnet`.
 
@@ -64,6 +57,6 @@ The disposable fixture checks exercise real MySQL, workspace authorization and p
 
 Local results on December 9, 2026: 68 workflow checks, 14 model/pagination checks, six frontend checks (including the existing settings tests), one Recording Space synchronization check, and nine existing backend tests passed. Client production compilation and the Grammar Cruncher build passed; the existing build emits legacy warnings. Docker images were rebuilt. A disposable media-volume probe survived an actual server restart. The compact browser toolbar/overlay and a rendered MP4 frame were visually checked. Temporary Cycle 1 test files and fixture data were removed after verification; existing repository tests were retained.
 
-Real Engine 1 output quality, actual Kokoro request/authentication compatibility, German pronunciation and real university Shibboleth logout/login remain provider/deployment acceptance tests. No real external provider calls were made during fixture verification.
+Real Engine 1 output quality, German pronunciation of the Chatterbox voice and real university Shibboleth logout/login remain provider/deployment acceptance tests. No real external provider calls were made during fixture verification.
 
 Tab-isolation update: 31 local HTTP/MySQL fixture checks and two tab-ID tests passed, including fresh-tab creation, duplicate-tab separation, refresh restoration, cross-tab draft/media/history/review/export rejection, and explicit Recording Space transfer. A new Chrome incognito tab was checked and displayed “No saved draft in this tab yet.”

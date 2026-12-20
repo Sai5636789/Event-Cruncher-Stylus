@@ -69,7 +69,7 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
     if (!begin()) return;
     try {
       const data = await api(`/projects/${project.id}/review`, { version: project.version, finish: true, lines: allLines(script).map(line => ({ id: line.id, text: line.text, comment: line.comment || '' })) });
-      setState(data); setStatus('Skit approved. You can now see the cast voices, generate audio and export.');
+      setState(data); setStatus('Skit approved. You can now generate the German audio and export.');
     } catch (reason) { setError(reason.message); } finally { end(); }
   }
   async function clearDrafts() {
@@ -155,7 +155,6 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
   }
   const assetUrl = id => workspaceUrl(`/api/cycle1/projects/${project.id}/assets/${id}`);
   const names = Object.fromEntries((script?.cast || []).map(speaker => [speaker.id, speaker.name]));
-  const voiceOf = {}; (script?.scenes || []).forEach(scene => scene.lines.forEach(line => { const row = state?.audio?.find(item => item.lineId === line.id); if (row?.voice && !voiceOf[line.speakerId]) voiceOf[line.speakerId] = row.voice; }));
   const originals = Object.fromEntries(allLines(state?.original).map(line => [line.id, line.text]));
   const disabled = busy || !!project?.busy;
   const approved = !!script && project.reviewedVersion === project.version;
@@ -177,22 +176,13 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
       {!projects.length && <p>No skit saved for this worksheet draft yet.</p>}
       <ul>{projects.map(row => <li key={row.id}><button type="button" disabled={disabled} onClick={() => reopen(row.id)}>{row.title} · v{row.version}</button></li>)}</ul>
     </details>}
-    {script && !approved && <p className="cycle1-muted cycle1-approve-note">Read your skit below. Edit it if you want to change anything, then approve it to continue to cast voices, audio and exports.</p>}
+    {script && !approved && <p className="cycle1-muted cycle1-approve-note">Read your skit below. Edit it if you want to change anything, then approve it to continue to audio and exports.</p>}
     {script && <details open className="cycle1-draft"><summary>{script.title} · version {project.version}{project.reviewedVersion === project.version ? ' · Reviewed' : ' · Draft'}</summary>
-      {approved && <section className="cycle1-voices" aria-labelledby="cycle1-voices-title">
-        <h3 id="cycle1-voices-title">Cast &amp; cyber voices <span className="cycle1-badge">Coming soon</span></h3>
-        <p className="cycle1-muted">Soon you will choose a cyber voice for each character. For now every voice is generated with the Kokoro model.</p>
-        <ul className="cycle1-voice-list">{script.cast.map(speaker => <li key={speaker.id}>
-          <span className="cycle1-voice-name">{speaker.name}</span>
-          <select disabled aria-label={`Cyber voice for ${speaker.name}`} title="Voice choice is not available yet" value="kokoro"><option value="kokoro">Kokoro{voiceOf[speaker.id] ? ` · ${voiceOf[speaker.id]}` : ' (default)'}</option></select>
-        </li>)}</ul>
-      </section>}
       {approved && <div className="cycle1-actions">
         <button type="button" disabled={disabled} onClick={() => audio()}>Generate draft audio</button>
         <a href={`${recordingBase}${recordingBase.includes('?') ? '&' : '?'}cycleProject=${project.id}&draft=${getRecordingContext()}`} target="_blank" rel="noopener noreferrer">Open in Recording Space</a>
       </div>}
-      {approved && !state.kokoro?.configured && <p className="cycle1-muted">Kokoro is not configured yet. Your script and PowerPoint can still be saved and reviewed.</p>}
-      {approved && state.kokoro?.prototype && <p className="cycle1-muted">Prototype audio: German pronunciation has not been verified for the configured Kokoro endpoint and voice.</p>}
+      {approved && !state.tts?.configured && <p className="cycle1-muted">The speech service is not configured yet. Your script and PowerPoint can still be saved and reviewed.</p>}
       {script.scenes.map(scene => <section key={scene.id} className="cycle1-scene"><h3>{scene.order}. {scene.title}</h3><p>{scene.setting}</p>
         {scene.lines.map(line => <div key={line.id} className="cycle1-line"><p><strong>{names[line.speakerId]}:</strong> {line.text}</p>{line.stageDirection && <p className="cycle1-muted">[{line.stageDirection}]</p>}
           {approved && <div className="cycle1-actions">{audioPlayer(line)}<button type="button" disabled={disabled} onClick={() => audio(line.id)}>Generate / retry this line</button></div>}</div>)}
