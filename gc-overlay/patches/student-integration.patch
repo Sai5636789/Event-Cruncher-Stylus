@@ -1,0 +1,201 @@
+diff --git a/apps/student/src/components/Navbar/index.js b/apps/student/src/components/Navbar/index.js
+index 821de19..77762fd 100644
+--- a/apps/student/src/components/Navbar/index.js
++++ b/apps/student/src/components/Navbar/index.js
+@@ -4,15 +4,20 @@ import { NavLink, withRouter } from "react-router-dom";
+ // import MenuButton from "../MenuButton";
+ import logo from "../../assets/images/GC-Logo.png";
+ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+-import { faAngleLeft } from "@fortawesome/free-solid-svg-icons";
++import { faAngleLeft, faMicrophone } from "@fortawesome/free-solid-svg-icons";
+ import { updateBackButton } from "../../actions/pages/assignmentActions";
++import { recordingState, ENABLE_TDP_RECORDING } from "../../tdp/recording-space";
+ 
+ let resize;
+ 
+ class Navbar extends Component {
+   constructor(props) {
+     super(props);
+-    this.state = { isMobile: false, directionClick: false };
++    this.state = {
++      isMobile: false,
++      directionClick: false,
++      recordingOpen: recordingState.getState().isOpen,
++    };
+     this.onDirectionClick = this.onDirectionClick.bind(this);
+   }
+ 
+@@ -25,10 +30,16 @@ class Navbar extends Component {
+   componentDidMount() {
+     this.handleSize();
+     window.addEventListener("resize", this.handleResize);
++    this.unsubscribeRecording = recordingState.subscribe((recState) => {
++      this.setState({ recordingOpen: recState.isOpen });
++    });
+   }
+ 
+   componentWillUnmount() {
+     window.removeEventListener("resize", this.handleResize);
++    if (this.unsubscribeRecording) {
++      this.unsubscribeRecording();
++    }
+   }
+ 
+   handleResize = () => {
+@@ -96,6 +107,21 @@ class Navbar extends Component {
+                 Select Course
+               </NavLink>
+             </li>
++            {ENABLE_TDP_RECORDING && (
++              <li className="nav__list-item tdp-recording-nav-item">
++                <button
++                  type="button"
++                  className={`bold--md nav-link tdp-recording-nav-btn ${
++                    this.state.recordingOpen ? "tdp-recording-nav-btn--active" : ""
++                  }`}
++                  onClick={() => recordingState.toggle()}
++                  title="Toggle Voice Recording Space"
++                >
++                  <FontAwesomeIcon icon={faMicrophone} style={{ marginRight: "0.4rem" }} />
++                  Recording Space
++                </button>
++              </li>
++            )}
+           </ul>
+         </div>
+       </nav>
+@@ -207,6 +233,21 @@ class Navbar extends Component {
+                   Change Course
+                 </NavLink>
+               </li>
++              {ENABLE_TDP_RECORDING && (
++                <li className="nav__list-item tdp-recording-nav-item">
++                  <button
++                    type="button"
++                    className={`bold--md nav-link tdp-recording-nav-btn ${
++                      this.state.recordingOpen ? "tdp-recording-nav-btn--active" : ""
++                    }`}
++                    onClick={() => recordingState.toggle()}
++                    title="Toggle Voice Recording Space"
++                  >
++                    <FontAwesomeIcon icon={faMicrophone} style={{ marginRight: "0.4rem" }} />
++                    Recording Space
++                  </button>
++                </li>
++              )}
+             </ul>
+           </div>
+         )}
+diff --git a/apps/student/src/index.js b/apps/student/src/index.js
+index cb1ea1e..0709b09 100644
+--- a/apps/student/src/index.js
++++ b/apps/student/src/index.js
+@@ -1,6 +1,7 @@
+ // ############### REACT & REDUX ###############
+ import React, { Component } from "react";
+ import ReactDOM from "react-dom";
++import WorkspaceSessionBoundary from "./tdp/recording-space/components/WorkspaceSessionBoundary";
+ import { Provider } from "react-redux";
+ //import configureStore from "./utils/configureStore";
+ import store from "./store";
+@@ -60,7 +61,7 @@ class Index extends Component {
+ 
+ ReactDOM.render(
+   <Provider store={store}>
+-    <Index />
++    <WorkspaceSessionBoundary><Index /></WorkspaceSessionBoundary>
+   </Provider>,
+   document.getElementById("root")
+ );
+diff --git a/apps/student/src/layout/MainLayout.jsx b/apps/student/src/layout/MainLayout.jsx
+index 8012d17..f3bd41d 100644
+--- a/apps/student/src/layout/MainLayout.jsx
++++ b/apps/student/src/layout/MainLayout.jsx
+@@ -3,11 +3,14 @@ import Footer from "../components/Footer";
+ import MainContainer from "../components/MainContainer";
+ import Navbar from "../components/Navbar";
+ import PropTypes from "prop-types";
++import { RecordingWorkspace } from "../tdp/recording-space";
+ 
+ const MainLayout = props => (
+   <div id="main-root" className="layout" tabIndex="-1">
+     <Navbar />
+-    <MainContainer>{props.children}</MainContainer>
++    <RecordingWorkspace>
++      <MainContainer>{props.children}</MainContainer>
++    </RecordingWorkspace>
+     <Footer />
+   </div>
+ );
+diff --git a/apps/student/src/pages/Assignment/ConstructSentence.jsx b/apps/student/src/pages/Assignment/ConstructSentence.jsx
+index 4c90be1..e5d9791 100644
+--- a/apps/student/src/pages/Assignment/ConstructSentence.jsx
++++ b/apps/student/src/pages/Assignment/ConstructSentence.jsx
+@@ -3,6 +3,7 @@
+ // Center column order (PM sketch): Translation, editable Sentence field,
+ // Positions, Baskets. Example Sentences live in the right rail under the log.
+ import React, { Component } from "react";
++import { saveSentence } from "../../tdp/recording-space/services/savedSentences";
+ import { connect } from "react-redux";
+ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+ import PageTemplate from "../../components/PageTemplate";
+@@ -23,6 +24,9 @@ class ConstructSentence extends Component {
+       dragOverPosition: null,
+       sentenceLog: [],
+       copyBTNClicked: false,
++      savedSentenceText: null,
++      sentenceSaveMessage: "",
++      sentenceSaveError: false,
+       editingChip: null, // { posIdx, wordIdx, value }
+ 
+       // A clause is composed in the staging row first, locked, then dragged into
+@@ -317,6 +321,16 @@ class ConstructSentence extends Component {
+     URL.revokeObjectURL(url);
+   };
+ 
++  handleSaveSentence = () => {
++    const text = this.buildSentenceText();
++    try {
++      const assignment = this.props.assignment || {};
++      const result = saveSentence(text, assignment.name || assignment.title || '');
++      this.setState({ savedSentenceText: text, sentenceSaveError: false,
++        sentenceSaveMessage: result.duplicate ? 'Already saved. Find it in Sentence Bank.' : 'Saved. Find it in Sentence Bank.' });
++    } catch (error) { this.setState({ sentenceSaveError: true, sentenceSaveMessage: error.message }); }
++  };
++
+   handleCopy = () => {
+     const text = this.buildSentenceText();
+     if (!text.trim()) return;
+@@ -1094,6 +1108,11 @@ class ConstructSentence extends Component {
+             ECS Switch
+           </button>
+           <div className="cs__action-right">
++            <button type="button" className="secondary-btn bold--sm"
++              onClick={this.handleSaveSentence} disabled={!sentenceText.trim()}
++              title="Save this sentence for Recording Space’s Sentence Bank">
++              {this.state.savedSentenceText === sentenceText ? 'Sentence saved' : 'Save sentence'}
++            </button>
+             <button
+               className="filter-btn--applied-clear-all bold--sm"
+               onClick={this.handleClearAll}
+@@ -1131,6 +1150,9 @@ class ConstructSentence extends Component {
+           </div>
+         </div>
+ 
++        {this.state.sentenceSaveMessage && <p className="cs__sentence-save-message"
++          role={this.state.sentenceSaveError ? 'alert' : 'status'}>{this.state.sentenceSaveMessage}</p>}
++
+         {/* ── Three-column layout ──────────────────────────────────────── */}
+         <div className="cs__layout">
+           {/* Left: Word Info Panel */}
+diff --git a/apps/student/src/styles/pages/constructSentence.scss b/apps/student/src/styles/pages/constructSentence.scss
+index 6e86251..55e3ca8 100644
+--- a/apps/student/src/styles/pages/constructSentence.scss
++++ b/apps/student/src/styles/pages/constructSentence.scss
+@@ -1035,3 +1035,6 @@ $position-bevel: 1.1rem;
+   line-height: 1.5;
+   word-break: break-word;
+ }
++
++.cs__sentence-save-message { margin: 0 0 12px; font-size: 12px; color: #365581; }
++.cs__sentence-save-message[role="alert"] { color: #a32323; }
