@@ -1,6 +1,6 @@
 """Chatterbox text-to-speech service for ECS.
 
-One built-in German voice. Speaks a small subset of the OpenAI audio API:
+One German voice: the reference recording in voices/ (the same one the Chatterbox demo uses for German). Speaks a small subset of the OpenAI audio API:
 
     POST /v1/audio/speech   {"input": "..."}  ->  audio/wav (16-bit PCM, mono)
     GET  /health
@@ -18,9 +18,11 @@ from pydantic import BaseModel, Field
 LANGUAGE = os.environ.get("TTS_LANGUAGE", "de")
 API_KEY = os.environ.get("TTS_API_KEY", "")
 MAX_CHARS = int(os.environ.get("TTS_MAX_CHARS", "1000"))
-EXAGGERATION = float(os.environ.get("TTS_EXAGGERATION", "0.5"))
-CFG_WEIGHT = float(os.environ.get("TTS_CFG_WEIGHT", "0.5"))
-TEMPERATURE = float(os.environ.get("TTS_TEMPERATURE", "0.8"))
+EXAGGERATION = float(os.environ.get("TTS_EXAGGERATION", "0.25"))
+CFG_WEIGHT = float(os.environ.get("TTS_CFG_WEIGHT", "0.2"))
+TEMPERATURE = float(os.environ.get("TTS_TEMPERATURE", "0.05"))
+# The voice Chatterbox copies. Without one it falls back to its built-in voice, which is male.
+VOICE_PROMPT = os.environ.get("TTS_VOICE_PROMPT", os.path.join(os.path.dirname(os.path.abspath(__file__)), "voices", "de_f1.flac"))
 
 app = FastAPI(title="ECS Chatterbox TTS", docs_url=None, redoc_url=None)
 _model = None
@@ -46,7 +48,10 @@ def model():
         # The PyPI release (0.1.7) loads the multilingual V2 checkpoint and takes only `device`.
         # Newer source builds accept t3_model="v3": set TTS_T3_MODEL to use it.
         options = {"t3_model": os.environ["TTS_T3_MODEL"]} if os.environ.get("TTS_T3_MODEL") else {}
-        _model = ChatterboxMultilingualTTS.from_pretrained(device=device(), **options)
+        engine = ChatterboxMultilingualTTS.from_pretrained(device=device(), **options)
+        if VOICE_PROMPT:
+            engine.prepare_conditionals(VOICE_PROMPT, exaggeration=EXAGGERATION)
+        _model = engine
     return _model
 
 
@@ -69,7 +74,8 @@ class Speech(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "loaded": _model is not None, "device": device(), "language": LANGUAGE}
+    return {"status": "ok", "loaded": _model is not None, "device": device(), "language": LANGUAGE,
+            "voice": os.path.basename(VOICE_PROMPT) if VOICE_PROMPT else "built-in"}
 
 
 @app.post("/v1/audio/speech", dependencies=[Depends(check_key)])

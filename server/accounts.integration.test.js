@@ -34,7 +34,8 @@ class Browser {
     constructor(base = BASE, shib = null) { this.base = base; this.shib = shib; this.cookies = new Map(); }
     async call(url, { method = 'GET', body, headers = {} } = {}) {
         const h = { Origin: ORIGIN, ...headers };
-        if (this.shib) Object.assign(h, { 'X-ECS-Proxy-Key': this.shib.key ?? SHIB_SECRET, 'X-ECS-Shib-User': this.shib.user, 'X-ECS-Shib-Session': this.shib.session });
+        if (this.shib) Object.assign(h, { 'X-ECS-Proxy-Key': this.shib.key ?? SHIB_SECRET, 'X-ECS-Shib-User': this.shib.user, 'X-ECS-Shib-Session': this.shib.session },
+            this.shib.instant ? { 'X-ECS-Shib-Auth-Instant': this.shib.instant } : {});
         if (this.cookies.size) h.Cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
         if (body !== undefined) { h['Content-Type'] = 'application/json'; body = JSON.stringify(body); }
         const res = await fetch(this.base + url, { method, headers: h, body });
@@ -214,7 +215,56 @@ it('share links and Speech Acts transfers need a signed-in account', async () =>
     assert.equal((await anon.call('/api/speech-acts/transfers', { method: 'POST', body: { sourceScriptId: 's', lines: [] } })).status, 401);
 });
 
-const university = (user, session, key) => new Browser(SHIB_BASE, { user, session, key });
+const university = (user, session, key, instant) => new Browser(SHIB_BASE, { user, session, key, instant });
+const iso = ms => new Date(ms).toISOString();
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+it('sign out everywhere ends the other devices too; signing in again afterwards works', async () => {
+    const laptop = new Browser(), lab = new Browser();
+    const L = await laptop.signIn('everywhere-dev'); const B = await lab.signIn('everywhere-dev');
+    assert.equal(L.userId, B.userId);
+    const draft = await lab.newDraft(B.userId, 'Lab');
+    const out = await lab.tab(B.userId, draft.id).call('/api/workspace/logout', { method: 'POST', body: { everywhere: true } });
+    assert.equal(out.status, 200); assert.equal(out.json.everywhere, true);
+    const other = await laptop.tab(L.userId, draft.id).read();
+    assert.equal(other.status, 401); assert.equal(other.json.code, 'WORKSPACE_LOGGED_OUT');
+    await pause(5);
+    const back = new Browser(); const again = await back.signIn('everywhere-dev');
+    assert.equal(again.userId, L.userId);
+    assert.equal((await back.tab(again.userId, draft.id).read()).status, 200, 'a new sign-in reaches the same work');
+});
+
+it('university sign out everywhere: by login time it also refuses a session ECS had never seen', async () => {
+    const loggedIn = Date.now() - 60000;
+    const laptop = university('erin@ufl.edu', 'erin-laptop', undefined, iso(loggedIn));
+    const L = await laptop.signIn(); const draft = await laptop.newDraft(L.userId, 'Erin');
+    const out = await laptop.tab(L.userId, draft.id).call('/api/workspace/logout', { method: 'POST', body: { everywhere: true } });
+    assert.equal(out.status, 200);
+    // A silent university sign-in on another hostname keeps the original login time: still Erin's old login, so refused.
+    const otherHost = university('erin@ufl.edu', 'erin-other-host', undefined, iso(loggedIn));
+    const r = await otherHost.call('/api/workspace', { method: 'POST' });
+    assert.equal(r.status, 401); assert.equal(r.json.everywhere, true);
+    // A real new login (new login time) works and finds the same account.
+    await pause(5);
+    const fresh = university('erin@ufl.edu', 'erin-new', undefined, iso(Date.now()));
+    assert.equal((await fresh.signIn()).userId, L.userId);
+    // Someone else is unaffected.
+    assert.equal((await university('frank@ufl.edu', 'frank-1', undefined, iso(loggedIn)).call('/api/workspace', { method: 'POST' })).status, 200);
+});
+
+it('university sign out everywhere without a login time: sessions already seen end, a malformed time is not trusted', async () => {
+    const phone = university('gina@ufl.edu', 'gina-phone'), desk = university('gina@ufl.edu', 'gina-desk', undefined, 'yesterday');
+    const P = await phone.signIn(); const D = await desk.signIn();
+    assert.equal(P.userId, D.userId);
+    const draft = await desk.newDraft(D.userId, 'Gina');
+    assert.equal((await desk.tab(D.userId, draft.id).call('/api/workspace/logout', { method: 'POST', body: { everywhere: true } })).status, 200);
+    assert.equal((await phone.tab(P.userId, draft.id).read()).status, 401, 'the phone session was seen before, so it ended');
+    await pause(5);
+    assert.equal((await university('gina@ufl.edu', 'gina-new').signIn()).userId, P.userId, 'a new session works');
+    // A login time in the future is ignored, so it cannot be used to slip past a sign out everywhere.
+    const forged = university('gina@ufl.edu', 'gina-phone', undefined, iso(Date.now() + 3600000));
+    assert.equal((await forged.call('/api/workspace', { method: 'POST' })).status, 401, 'the ended phone session stays ended');
+});
 
 it('university login: the same person on two devices shares drafts; a forged or missing login gets nothing', async () => {
     assert.equal((await new Browser(SHIB_BASE).call('/api/workspace', { method: 'POST' })).status, 401, 'no login headers');

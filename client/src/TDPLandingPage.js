@@ -16,10 +16,13 @@ import './TDPLandingPage.css';
  */
 // Grammar Cruncher sends signed-out visitors here and asks to come back. Only Grammar Cruncher's own address
 // is accepted, so this page can never be used to redirect someone to another site.
+// When Grammar Cruncher shares this address (production, under /grammar/), only paths below it are accepted.
 export function safeReturnUrl(next, gcUrl = appConfig.GC_URL) {
   try {
     const target = new URL(next), allowed = new URL(gcUrl, window.location.origin);
-    return ['http:', 'https:'].includes(target.protocol) && target.origin === allowed.origin ? target.toString() : null;
+    if (!['http:', 'https:'].includes(target.protocol) || target.origin !== allowed.origin) return null;
+    const base = allowed.pathname.endsWith('/') ? allowed.pathname : allowed.pathname + '/';
+    return base === '/' || target.pathname === base.slice(0, -1) || target.pathname.startsWith(base) ? target.toString() : null;
   } catch (_) { return null; }
 }
 
@@ -33,7 +36,8 @@ const TDPLandingPage = () => {
   }, []);
 
   const handleECSClick = () => {
-    navigate(appConfig.ECS_URL);
+    if (/^https?:/.test(appConfig.ECS_URL)) window.location.href = appConfig.ECS_URL;
+    else navigate(appConfig.ECS_URL);
   };
 
   const handleGCClick = () => {

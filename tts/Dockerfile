@@ -4,6 +4,7 @@
 #   TTS_LANGUAGE   Default language code.            (de)
 #   TTS_DEVICE     auto | cpu | cuda | mps.           (auto)
 #   TTS_API_KEY    Optional bearer token.             ()
+#   TTS_VOICE_PROMPT  Reference recording of the voice. (voices/de_f1.flac, German female)
 #
 # The model files (several GB) are downloaded on first use into HF_HOME, which
 # should be a volume so restarts do not download them again.
@@ -20,6 +21,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 RUN useradd --create-home --uid 10001 tts && mkdir -p /models && chown tts /models
 COPY app.py .
+COPY voices/ voices/
 USER tts
 ENV HF_HOME=/models TTS_LANGUAGE=de TTS_DEVICE=auto PYTHONUNBUFFERED=1
 EXPOSE 8000

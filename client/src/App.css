@@ -65,6 +65,16 @@
 
 .ecs-workspace-session-bar { position: fixed; top: 14px; right: 72px; z-index: 2000; margin: 0; padding: 0; background: none; border: 0; }
 .ecs-workspace-session-bar small { flex: 1; color: #626873; }
+.ecs-login-expired { position: sticky; top: 0; z-index: 2100; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 20px; background: #fff7d6; color: #5b4300; border-bottom: 1px solid #e8c95a; font-size: 14px; }
+.ecs-login-expired button { padding: 6px 10px; border: 1px solid currentColor; border-radius: 4px; background: #fff; color: inherit; cursor: pointer; }
 .ecs-workspace-session-bar button, .ecs-workspace-logout-card button { padding: 6px 16px; border: 1px solid #d9a5b3; border-radius: 999px; background: #fbe4ea; color: #7a2e45; font-size: 13px; cursor: pointer; box-shadow: 0 1px 3px rgba(122,46,69,.15); }
 .ecs-workspace-session-bar button:hover, .ecs-workspace-logout-card button:hover { background: #f6d2dc; }
 .ecs-workspace-logout-card { max-width: 540px; margin: 80px auto; padding: 28px; text-align: left; border-top: 3px solid #c9a227; background: #f8f7f3; }
+
+.ecs-draftbar { position: fixed; top: 8px; right: 150px; z-index: 2000; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; max-width: calc(100vw - 260px); padding: 6px 12px; background: #fffdf7; border: 1px solid #c8962b; border-radius: 10px; font-size: 13px; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+.ecs-draftbar select { font-size: 13px; max-width: 18rem; }
+.ecs-draftbar-course { color: #7a4a00; }
+.ecs-draftbar-error { color: #a1182f; }
+.ecs-draftbar-request { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; width: 100%; }
+.ecs-draftbar-request input[type="text"] { font-size: 13px; width: 14rem; }
+.ecs-draftbar-note { color: #5a4300; }

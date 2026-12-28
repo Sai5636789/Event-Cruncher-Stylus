@@ -2,11 +2,15 @@
 // Any tab or device can list them and open one by link. This tab remembers which draft it has open.
 const KEY = 'ecs_active_draft_v1';
 const host = window.location.hostname;
-// Where ECS (and the shared sign-in page) lives.
-export const ECS_APP_URL = process.env.REACT_APP_ECS_URL || `${window.location.protocol}//${host}:3000`;
+const local = host === 'localhost' || host === '127.0.0.1';
+// Where ECS and the shared sign-in (the landing page) live. Locally they have their own ports, as in the request to
+// UF IT: ECS 3000, Grammar Cruncher 3001, landing page 3003. In production Grammar Cruncher is served under /grammar/
+// on the same address as ECS, so both are this origin.
+export const ECS_APP_URL = process.env.REACT_APP_ECS_URL || (local ? `${window.location.protocol}//${host}:3000` : window.location.origin);
+export const SIGN_IN_URL = process.env.REACT_APP_SIGN_IN_URL || (local ? `${window.location.protocol}//${host}:3003` : window.location.origin);
 // Recording Space talks to the ECS API directly; ECS and Recording Space share the signed-in account.
 export const ECS_API_BASE = process.env.REACT_APP_ECS_API_URL ||
-  (host === 'localhost' || host === '127.0.0.1' ? `${window.location.protocol}//${host}:4000` : window.location.origin);
+  (local ? `${window.location.protocol}//${host}:4000` : window.location.origin);
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
 export function createDraftSession(env = {}) {

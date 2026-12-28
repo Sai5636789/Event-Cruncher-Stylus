@@ -121,7 +121,34 @@ const loadProjectSettings = installProjectSettings(app, db.promise(), process.en
     },
 });
 
-require('./cycle1').installCycle1(app, db.promise(), authenticateWorkspace, loadProjectSettings, resourceProtection);
+// The first skit spin under an assignment locks its current version (see assignments.js). Runs after the spin has been accepted.
+app.post('/api/cycle1/spin', (req, res, next) => {
+    res.on('finish', () => { if (res.statusCode < 300 && req.workspaceUser && req.recordingContext) assignments.lockFor(req.workspaceUser, req.recordingContext).catch(error => console.error('Lock:', error.code || error.name)); });
+    next();
+});
+// Student-side routes read the content of the course their draft belongs to (its assignment); anything else gets the default set.
+const loadCourseSettings = async scope => loadProjectSettings(scope && typeof scope === 'object' && scope.workspaceUser && scope.recordingContext
+    ? await assignments.courseIdFor(scope.workspaceUser, scope.recordingContext) : (typeof scope === 'string' ? scope : null));
+const scriptFirst = require('./scriptFirst').installScriptFirst(app, db.promise(), { authenticate: authenticateWorkspace, loadSettings: loadCourseSettings });
+require('./cycle1').installCycle1(app, db.promise(), authenticateWorkspace, loadCourseSettings, resourceProtection, { guardSpin: scriptFirst.guardSpin, courseIdFor: (...args) => assignments.courseIdFor(...args) });
+// Per-assignment rule switch, the Rule OFF judge (Engine 2), the corpus map (Rule ON) and entry tagging.
+const corpusMap = require('./corpusMap').installCorpusMap(app, db.promise(), { adminGuard: loadProjectSettings.adminGuard, loadSettings: loadProjectSettings, protection: resourceProtection,
+    levelFor: courseId => assignments.levelFor(courseId) });
+const assignments = require('./assignments').installAssignments(app, db.promise(), { adminGuard: loadProjectSettings.adminGuard, authenticate: authenticateWorkspace, loadCorpusMap: corpusMap.load });
+app.locals.studentCourses = assignments;
+require('./engine2').installEngine2(app, db.promise(), { authenticate: authenticateWorkspace, loadSettings: loadCourseSettings, assignmentFor: assignments.assignmentFor, lockFor: assignments.lockFor, protection: resourceProtection });
+require('./entries').installEntries(app, db.promise(), { authenticate: authenticateWorkspace, loadSettings: loadCourseSettings, assignmentFor: assignments.assignmentFor, lockFor: assignments.lockFor, loadCorpusMap: corpusMap.load, protection: resourceProtection });
+app.locals.assignmentsReady = assignments.ensure;
+// The criteria a student sees follow the course their draft belongs to.
+app.get('/api/workspace/guidance', authenticateWorkspace, require('./recordingContext').recordingContext, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+        const { settings } = await loadCourseSettings(req);
+        res.json({ criteria: require('./projectSettings').studentGuidance(settings), requiredFaces: settings.cycle1?.requiredFaces || [] });
+    } catch { res.status(503).json({ error: 'Could not load criteria.' }); }
+});
+require('./reviewChecks').installReviewChecks(app, db.promise(), { authenticate: authenticateWorkspace });
+require('./requirements').installRequirements(app, db.promise(), { authenticate: authenticateWorkspace, assignmentFor: assignments.assignmentFor });
 
 db.query('SELECT 1', (err) => {
     if (err) {
@@ -1024,7 +1051,7 @@ app.post('/api/anthropic', aiRoute(async (req, res) => {
 
 
 // ── TDP Recording Persistence API ────────────────────────────────────────────
-// Used by Grammar Cruncher Recording Space (served at localhost:8080) to persist
+// Used by Grammar Cruncher Recording Space (served at localhost:3001) to persist
 // audio recordings per user, script, and speech act in the ECS MySQL database.
 
 const tdpUpload = createBoundedUpload('audio');

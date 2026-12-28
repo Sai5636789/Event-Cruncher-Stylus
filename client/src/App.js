@@ -1,4 +1,5 @@
 import React from 'react';
+import appConfig from './config/appConfig';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import TDPLandingPage from './TDPLandingPage';
 import SpeechActsImport from './speechActs/SpeechActsImport';
@@ -32,6 +33,14 @@ function LegacyEcsRedirect() {
   return <Navigate to={{ pathname: destination, search, hash }} state={state} replace />;
 }
 
+// Locally, port 3000 is ECS and port 3003 the landing page (see config/appConfig.js). A root link with a query
+// (a sign-in return link, ?next=...) always shows the landing page, which handles it.
+function RootPage() {
+  const { search } = useLocation();
+  if (appConfig.ROOT_OPENS_ECS && !search) return <Navigate to="/start" replace />;
+  return <WorkspaceAccess showDrafts={false}><TDPLandingPage /></WorkspaceAccess>;
+}
+
 function App() {
   return (
     <Router>
@@ -39,7 +48,7 @@ function App() {
         {/* Routes */}
         <Routes>
           {/* The one sign-in: the landing page is behind it, and ECS and Grammar Cruncher share the account. */}
-          <Route path="/" element={<WorkspaceAccess><TDPLandingPage /></WorkspaceAccess>} />
+          <Route path="/" element={<RootPage />} />
           <Route path="/admin" element={<UnderTheHood />} />
 
           {/* Canonical app URLs have no /ecs prefix. */}

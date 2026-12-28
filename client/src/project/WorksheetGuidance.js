@@ -1,3 +1,4 @@
+import { workspaceFetch } from './workspaceFetch';
 import React, { useEffect, useState } from 'react';
 import ScrollableWorksheetSection from './ScrollableWorksheetSection';
 import './projectSettings.css';
@@ -10,8 +11,12 @@ export function GuidanceList({ entries, showHeading = true }) {
     : <section className="worksheet-guidance" aria-label="Criteria">{list}</section>;
 }
 
-export async function fetchGuidance(signal) {
-  const response = await fetch('/api/project-guidance', { signal });
+// `course` previews another course's criteria for the manager; students get the criteria of the course their draft belongs to.
+export async function fetchGuidance(signal, course) {
+  const response = course !== undefined
+    ? await fetch('/api/project-guidance', { signal, headers: course ? { 'X-ECS-Course': course } : undefined })
+    // Only a page with no draft open (400) falls back to the default set; other failures must not show another course's criteria.
+    : await workspaceFetch('/api/workspace/guidance', { signal }).then(r => r.status === 400 ? fetch('/api/project-guidance', { signal }) : r);
   if (!response.ok) throw new Error('Could not load criteria.');
   return (await response.json()).criteria;
 }
@@ -28,11 +33,15 @@ export default function WorksheetGuidance({ face }) {
         if (!signal.aborted) setCriteria(data);
       }).catch(() => {});
     };
+    // Read again whenever the page is looked at, so criteria saved in the manager dashboard (another tab or window) show up.
+    const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
     refresh();
     window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       request?.abort();
       window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, []);
   return <GuidanceList entries={criteria?.[face]} />;

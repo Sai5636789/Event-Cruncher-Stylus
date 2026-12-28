@@ -198,3 +198,49 @@
 .hood-danger h2 { color: #8a1f3a; }
 .hood-danger-button { padding: 8px 16px; border: 1px solid #8a1f3a; border-radius: 6px; background: #fff; color: #8a1f3a; cursor: pointer; }
 .hood-danger-button:hover:not(:disabled) { background: #8a1f3a; color: #fff; }
+
+.hood-assignment-form { display: grid; gap: 10px; margin: 12px 0; max-width: 560px; }
+.hood-assignment-form fieldset { border: 1px solid #cfc7b6; border-radius: 6px; }
+.hood-note { color: #626873; font-size: 13px; margin: 0; }
+.hood-map-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.hood-map-list li { display: grid; gap: 4px; padding: 6px 0; border-top: 1px solid #e6dfd0; }
+.hood-map-list input[type=text] { width: 100%; box-sizing: border-box; }
+.hood-requirements table { border-collapse: collapse; }
+.hood-requirements th, .hood-requirements td { padding: 3px 8px; text-align: left; font-weight: normal; }
+.hood-requirements thead th { font-weight: 600; font-size: 13px; }
+.hood-requirements input[type=number] { width: 4.5em; }
+
+.hood-course { background: #fff8e6; border: 2px solid #c8962b; border-radius: 8px; padding: 0.75rem 1rem; margin: 0 0 1rem; }
+.hood-course label { font-weight: 700; display: block; margin-bottom: 0.25rem; }
+.hood-course select { width: 100%; max-width: 32rem; padding: 0.4rem; font-size: 1rem; }
+.hood-course-banner { margin: 0.5rem 0 0; }
+.hood-course-warning { margin: 0.5rem 0 0; padding: 0.5rem 0.75rem; border-left: 4px solid #b45309; background: #fff7ed; color: #7c2d12; }
+
+/* Expand / collapse triangle on the left of each admin card (HoodCard.js), like the Vocabulary disclosure.
+   HoodCard.js lines it up with the card's title; .hood-page makes these rules win over the page's button style. */
+.hood-collapsible { position: relative; padding-left: calc(clamp(1rem, 3vw, 1.5rem) + 1.1rem); }
+.hood-card-body { display: contents; }
+.hood-card-body[hidden] { display: none; }
+.hood-page .hood-card-toggle {
+  position: absolute;
+  top: clamp(1rem, 3vw, 1.5rem);
+  left: calc(clamp(1rem, 3vw, 1.5rem) - .35rem);
+  width: 1.2rem;
+  height: 1.2rem;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: #1f2d33;
+  cursor: pointer;
+}
+.hood-page .hood-card-toggle:hover { color: #176e91; }
+.hood-card-toggle svg { width: .7rem; height: .7rem; fill: currentColor; transition: transform .15s ease; }
+.hood-card-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.hood-card-collapsed { padding-top: .85rem; padding-bottom: .85rem; }
+.hood-card-collapsed-title { margin: 0; font-size: 1.1rem; line-height: 1.5rem; cursor: pointer; }
+@media (prefers-reduced-motion: reduce) { .hood-card-toggle svg { transition: none; } }

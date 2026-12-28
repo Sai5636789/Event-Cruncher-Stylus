@@ -1,8 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import logo from '../ECS_logo6.png';
 import CorpusFiles from './CorpusFiles';
+import HoodCard from './HoodCard';
+import AssignmentsAdmin from './AssignmentsAdmin';
+import CorpusMapAdmin from './CorpusMapAdmin';
 import { fetchGuidance, GuidanceList } from './WorksheetGuidance';
+import { courseHeaders, getCourse, setCourse } from './courseScope';
 
 const faces = ['who', 'what', 'where', 'when', 'how', 'why'];
 const faceLabel = face => face[0].toUpperCase() + face.slice(1);
@@ -10,12 +14,19 @@ const faceLabel = face => face[0].toUpperCase() + face.slice(1);
 async function requestSettings({ data, signal } = {}) {
   const response = await fetch('/api/admin/project-settings', {
     method: data ? 'PUT' : 'GET',
-    headers: data ? { 'Content-Type': 'application/json' } : undefined,
+    headers: courseHeaders(data ? { 'Content-Type': 'application/json' } : {}),
     signal,
     body: data ? JSON.stringify(data) : undefined,
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(result.error || 'Could not access project settings.');
+  return result;
+}
+
+async function restoreDefaultSet() {
+  const response = await fetch('/api/admin/project-settings', { method: 'DELETE', headers: courseHeaders() });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || 'Could not switch this course back to the default set.');
   return result;
 }
 
@@ -46,7 +57,28 @@ export default function UnderTheHood() {
   const [fileIds, setFileIds] = useState([]);
   const [suggestions, setSuggestions] = useState(null);
   const [notices, setNotices] = useState([]);
+  const [course, setCourseState] = useState(getCourse);
+  const [courses, setCourses] = useState([]);
+  const [inherited, setInherited] = useState(false);
+  const [ownCopies, setOwnCopies] = useState([]);
   const locked = busy || generating;
+
+  const gotCourses = useCallback(list => {
+    setCourses(list || []);
+    // A remembered course that was removed falls back to the default set.
+    if (getCourse() && !(list || []).some(item => item.id === getCourse())) { setCourse(''); setCourseState(''); }
+  }, []);
+
+  function chooseCourse(id) {
+    if (dirty && !window.confirm('You have unsaved changes for this course. Switch anyway and discard them?')) return;
+    setCourse(id);
+    setCourseState(id);
+    setDirty(false);
+    setPreview(null);
+    setSuggestions(null);
+    setFileIds([]);
+    setMessage('');
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -58,13 +90,15 @@ export default function UnderTheHood() {
       setProject(result.project);
       setSettings({ criteriaInstructions: '', generation: { questions: 2, descriptions: 1 }, ...result.settings });
       setRevision(result.revision);
+      setInherited(!!result.inherited);
+      setOwnCopies(result.ownCopies || []);
     }).catch(reason => {
       if (!signal.aborted) setError(reason.message);
     }).finally(() => {
       if (!signal.aborted) setBusy(false);
     });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, course]);
 
   async function submit(event) {
     event.preventDefault();
@@ -85,6 +119,7 @@ export default function UnderTheHood() {
       setProject(result.project);
       setSettings({ criteriaInstructions: '', generation: { questions: 2, descriptions: 1 }, ...result.settings });
       setRevision(result.revision);
+      setInherited(false);
       setDirty(false);
       setPreview(null);
       setMessage('Settings saved.');
@@ -110,7 +145,7 @@ export default function UnderTheHood() {
   async function previewSaved() {
     setError('');
     try {
-      setPreview(await fetchGuidance());
+      setPreview(await fetchGuidance(undefined, getCourse()));
     } catch (reason) {
       setError(reason.message);
     }
@@ -178,6 +213,34 @@ export default function UnderTheHood() {
       <main className="hood-main">
         <h1>Under the Hood</h1>
         <p className="hood-project">Project · {project?.name || 'ECS Workspace'}</p>
+        <section className="hood-course" aria-label="Course you are editing">
+          <label htmlFor="hood-course">Course you are editing</label>
+          <select id="hood-course" value={course} onChange={event => chooseCourse(event.target.value)} disabled={locked}>
+            <option value="">Default set (new courses start from this)</option>
+            {courses.map(item => <option key={item.id} value={item.id}>{item.name} · Rule {item.rule.toUpperCase()}</option>)}
+          </select>
+          {!courses.length && <p className="hood-course-banner">No courses yet. Scroll down to <strong>Assignments and the rule switch</strong> and add one (for example “German Online Skit” with Rule OFF, or “MEM 3510” with Rule ON). It will then appear in this list.</p>}
+          <p className="hood-course-banner" role="status">
+            {course
+              ? <>Editing <strong>{courses.find(item => item.id === course)?.name || 'this course'}</strong>. Criteria, reference material, spin options and the corpus map below apply to this course only.{inherited ? ' It has not been saved yet, so it shows the default set; saving makes it its own.' : ''}</>
+              : <>Editing the <strong>default set</strong>. Courses that have not saved their own content use it, and it is the starting point for every new course.</>}
+          </p>
+          {!course && courses.some(item => ownCopies.includes(item.id)) && (
+            <p className="hood-course-warning" role="note">
+              Changes here do <strong>not</strong> reach {courses.filter(item => ownCopies.includes(item.id)).map(item => item.name).join(', ')}: {ownCopies.length === 1 ? 'that course has' : 'those courses have'} their own saved criteria. Choose the course above to change its worksheets, or open it and press <strong>Use the default set again</strong>.
+            </p>
+          )}
+          {course && !inherited && (
+            <p className="hood-course-banner">
+              This course keeps its own criteria, so changes to the default set do not reach it.{' '}
+              <button type="button" disabled={locked || busy} onClick={async () => {
+                if (!window.confirm('Delete this course\'s own criteria, source text and worksheet options, and use the default set again? Reference files, spin options and the corpus map are kept.')) return;
+                try { await restoreDefaultSet(); setMessage('This course now uses the default set.'); setAttempt(value => value + 1); }
+                catch (reason) { setError(reason.message); }
+              }}>Use the default set again</button>
+            </p>
+          )}
+        </section>
         <p className="hood-intro">Build worksheet criteria from your corpus. Review and edit every suggestion before sharing it with students.</p>
         <form onSubmit={submit}>
           {error && <p className="hood-error" role="alert">{error}</p>}
@@ -190,7 +253,7 @@ export default function UnderTheHood() {
           ) : (
             <>
               <fieldset className="hood-fields" disabled={locked}>
-                <section className="hood-card">
+                <HoodCard title="Corpus-level Data Input">
                   <div className="hood-section-label">01 · Reference material</div>
                   <h2><label htmlFor="hood-source">Corpus-level Data Input</label></h2>
                   <p>Add the texts, dialogue, scene descriptions, or assignment context that the 5W1H criteria should draw on.</p>
@@ -199,7 +262,7 @@ export default function UnderTheHood() {
                       const sourceMaterial = event.target.value;
                       change(() => ({ sourceMaterial }));
                     }} />
-                  <CorpusFiles disabled={locked} selected={fileIds} onSelect={setFileIds} onError={setError} />
+                  <CorpusFiles key={course} disabled={locked} selected={fileIds} onSelect={setFileIds} onError={setError} />
                   <details className="hood-corpus-files"><summary id="hood-vocabulary">Vocabulary</summary>
                   <p className="hood-help">Optional words and phrases to guide criteria and skit generation.</p>
                   {!settings.vocabulary.length && <p>No vocabulary entries yet.</p>}
@@ -220,8 +283,8 @@ export default function UnderTheHood() {
                     change(current => ({ vocabulary: [...current.vocabulary, { id, term: '', notes: '' }] }));
                   }}>Add vocabulary</button>
                   </details>
-                </section>
-                <section className="hood-card hood-generation" aria-labelledby="hood-generation">
+                </HoodCard>
+                <HoodCard title="Generate 5W1H criteria" className="hood-generation" aria-labelledby="hood-generation">
                   <div><h2 id="hood-generation">Generate 5W1H criteria</h2>
                   <p className="hood-help">Create suggestions from the corpus text, selected files, and your mini prompt. Existing criteria stay in place.</p></div>
                   <div className="hood-mini-prompt">
@@ -259,9 +322,9 @@ export default function UnderTheHood() {
                   </div>
                   {!validCounts && <p role="alert" className="hood-inline-error">Choose between 1 and 12 questions and descriptive sentences combined.</p>}
                   {notices.length > 0 && <ul className="hood-generation-notices">{notices.map(note => <li key={note}>{note}</li>)}</ul>}
-                </section>
+                </HoodCard>
 
-                <section className="hood-card hood-criteria" aria-labelledby="hood-criteria">
+                <HoodCard title="5W1H Criteria" className="hood-criteria" aria-labelledby="hood-criteria">
                   <div className="hood-card-head">
                     <div><div className="hood-section-label">02 · Review &amp; edit</div><h2 id="hood-criteria">5W1H Criteria</h2></div>
                     <span className="hood-help">Shared with the six worksheets after saving</span>
@@ -322,18 +385,31 @@ export default function UnderTheHood() {
                     changeCriteria(rows => [...rows, { id, text: '', visible: true }]);
                   }}>Add criterion to {faceLabel(face)}</button>
                   <button type="button" disabled={!entries.length} onClick={() => changeCriteria(() => [])}>Clear {faceLabel(face)} criteria</button>
+                  <button type="button" disabled={!faces.some(name => settings.criteria[name].length)} onClick={() => {
+                    if (!window.confirm('Clear the criteria of ALL six worksheets for this course? Nothing is deleted until you press Save settings.')) return;
+                    change(() => ({ criteria: Object.fromEntries(faces.map(name => [name, []])) }));
+                    setSuggestions(null);
+                  }}>Clear all worksheets</button>
                   <button type="button" onClick={() => setFace(faces[(faces.indexOf(face) + 1) % faces.length])}>
                     Next worksheet
                   </button>
                   </div>
-                </section>
-                <section className="hood-card">
+                </HoodCard>
+                <HoodCard title="Prompt Instructions">
                   <div className="hood-section-label">03 · Prompt language</div>
                   <h2>Prompt Instructions</h2>
                   <p className="hood-help">Instructor-only instructions for generated skits. Use the mini prompt above to guide 5W1H criteria generation.</p>
                   <label htmlFor="hood-cycle1-scenes">Scenes per Cycle 1 skit</label>
                   <input id="hood-cycle1-scenes" type="number" min={1} max={6} value={settings.cycle1?.sceneCount || 2}
                     onChange={event => { const sceneCount = Number(event.target.value); change(current => ({ cycle1: { language: 'German', requiredFaces: [], ...current.cycle1, sceneCount } })); }} />
+                  <fieldset><legend>Script first</legend>
+                    <p className="hood-help">Students build their script from their Speech Acts with a button (no spin) and mark it complete. Turn this on to keep the skit Spin locked until they have.</p>
+                    <label><input type="checkbox" checked={!!settings.cycle1?.holdSpinUntilScript}
+                      onChange={event => { const holdSpinUntilScript = event.target.checked; change(current => ({ cycle1: { language: 'German', sceneCount: 2, requiredFaces: [], ...current.cycle1, holdSpinUntilScript } })); }} /> Hold the Spin until the script is complete</label>
+                    <label htmlFor="hood-cycle1-min-lines">Fewest Speech Acts a complete script needs</label>
+                    <input id="hood-cycle1-min-lines" type="number" min={0} max={60} value={settings.cycle1?.minScriptLines ?? 2}
+                      onChange={event => { const minScriptLines = Math.max(0, Math.min(60, Math.round(Number(event.target.value) || 0))); change(current => ({ cycle1: { language: 'German', sceneCount: 2, requiredFaces: [], ...current.cycle1, minScriptLines } })); }} />
+                  </fieldset>
                   <fieldset><legend>Required worksheets before Spin</legend><p className="hood-help">Only checked worksheets are required. All others may be blank.</p>
                     {faces.map(name => <label key={name} style={{ marginRight: '1rem' }}><input type="checkbox" checked={(settings.cycle1?.requiredFaces || []).includes(name)}
                       onChange={event => { const checked = event.target.checked; change(current => ({ cycle1: { language: 'German', sceneCount: 2, ...current.cycle1, requiredFaces: checked ? [...(current.cycle1?.requiredFaces || []), name] : (current.cycle1?.requiredFaces || []).filter(face => face !== name) } })); }} /> {faceLabel(name)}</label>)}
@@ -345,7 +421,7 @@ export default function UnderTheHood() {
                       const adminInstructions = event.target.value;
                       change(() => ({ adminInstructions }));
                     }} />
-                </section>
+                </HoodCard>
               </fieldset>
               <div className="hood-actions hood-save">
                 <button type="submit" className="hood-primary" disabled={locked || !dirty || !validCounts}>{busy ? 'Saving…' : 'Save settings'}</button>
@@ -353,7 +429,7 @@ export default function UnderTheHood() {
                 <span role="status">{message || (dirty ? 'Unsaved changes' : '')}</span>
               </div>
               {preview && (
-                <section className="hood-card" aria-labelledby="hood-preview">
+                <HoodCard startOpen title="Saved worksheet preview" aria-labelledby="hood-preview">
                   <h2 id="hood-preview">Saved worksheet preview</h2>
                   <div className="hood-preview-list">
                     {faces.map(name => (
@@ -365,17 +441,22 @@ export default function UnderTheHood() {
                       </section>
                     ))}
                   </div>
-                </section>
+                </HoodCard>
               )}
             </>
           )}
         </form>
-        <section className="hood-card hood-danger" aria-labelledby="hood-danger">
+        <AssignmentsAdmin disabled={locked} onChange={gotCourses} />
+        {course && courses.find(item => item.id === course)?.rule === 'off'
+          ? <HoodCard title="Corpus map" aria-label="Corpus map"><h2>Corpus map</h2><p>Not used: this course runs with <strong>Rule OFF</strong>, where Engine 2 checks the worksheet answers against your criteria instead. Switch the course to Rule ON in the Assignments card to use a corpus map.</p></HoodCard>
+          : (() => { const settings = courses.find(item => item.id === course)?.settings || {};
+              return <CorpusMapAdmin key={`${course}:${settings.level || 1}:${settings.weights || 'off'}`} fileIds={fileIds} disabled={locked} />; })()}
+        <HoodCard title="Clear all students" className="hood-danger" aria-labelledby="hood-danger">
           <h2 id="hood-danger">Clear all students</h2>
           <p>Deletes every student's worksheet answers, Spin drafts, recordings, and generated audio, PPTX and MP4 files. Student accounts and these instructor settings are kept. This cannot be undone.</p>
           <button type="button" className="hood-danger-button" disabled={locked} onClick={async () => { setWipeStatus('Clearing…'); try { setWipeStatus(await clearAllStudents()); } catch { setWipeStatus('Could not reach the server.'); } }}>Clear all students' data</button>
           <span role="status"> {wipeStatus}</span>
-        </section>
+        </HoodCard>
       </main>
     </div>
   );

@@ -1,3 +1,4 @@
+const { courseExists, NO_COURSE } = require('./courseExists');
 const PROJECT = { id: 'ecs', name: 'ECS Workspace' };
 const FACES = ['who', 'what', 'where', 'when', 'how', 'why'];
 const SETTINGS_PATH = '/api/admin/project-settings';
@@ -9,7 +10,7 @@ function emptySettings() {
         vocabulary: [],
         adminInstructions: '',
         criteriaInstructions: '',
-        cycle1: { language: 'German', sceneCount: 2, requiredFaces: [] },
+        cycle1: { language: 'German', sceneCount: 2, requiredFaces: [], holdSpinUntilScript: false, minScriptLines: 2 },
         generation: { questions: 2, descriptions: 1 },
     };
 }
@@ -20,6 +21,8 @@ function normalizeSettings(value) {
     const criteriaInstructions = value.criteriaInstructions ?? '';
     const generation = value.generation ?? { questions: 2, descriptions: 1 };
     const cycle1 = value.cycle1 || { language: 'German', sceneCount: 2, requiredFaces: [] };
+    const holdSpinUntilScript = cycle1.holdSpinUntilScript ?? false, minScriptLines = cycle1.minScriptLines ?? 2;
+    if (typeof holdSpinUntilScript !== 'boolean' || !Number.isInteger(minScriptLines) || minScriptLines < 0 || minScriptLines > 60) return null;
     if (cycle1.language !== 'German' || !Number.isInteger(cycle1.sceneCount) || cycle1.sceneCount < 1 || cycle1.sceneCount > 6 || !Array.isArray(cycle1.requiredFaces) || cycle1.requiredFaces.length > 6 || new Set(cycle1.requiredFaces).size !== cycle1.requiredFaces.length || cycle1.requiredFaces.some(face => !FACES.includes(face))) return null;
     const ids = new Set();
     const validText = (text, max) => typeof text === 'string' && text.length <= max;
@@ -54,7 +57,7 @@ function normalizeSettings(value) {
     normalized.sourceMaterial = sourceMaterial.trim();
     normalized.adminInstructions = adminInstructions.trim();
     normalized.criteriaInstructions = criteriaInstructions.trim();
-    normalized.cycle1 = { language: cycle1.language, sceneCount: cycle1.sceneCount, requiredFaces: cycle1.requiredFaces };
+    normalized.cycle1 = { language: cycle1.language, sceneCount: cycle1.sceneCount, requiredFaces: cycle1.requiredFaces, holdSpinUntilScript, minScriptLines };
     normalized.generation = { questions: generation.questions, descriptions: generation.descriptions };
     return normalized;
 }
@@ -67,14 +70,31 @@ function studentGuidance(settings) {
 }
 
 function installProjectSettings(app, db, env = process.env, options = {}) {
-    async function load() {
-        const [rows] = await db.execute(
-            'SELECT settings, revision FROM ecs_project_settings WHERE project_id = ?', [PROJECT.id]
-        );
-        if (!rows.length) return { settings: emptySettings(), revision: 0 };
+    // Settings belong to a course (an assignment). A course with no settings of its own yet starts from the default set
+    // (revision 0, inherited: true); saving it creates its own row. `courseId` null means the default set.
+    const COURSE = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+    async function row(projectId) {
+        const [rows] = await db.execute('SELECT settings, revision FROM ecs_project_settings WHERE project_id = ?', [projectId]);
+        if (!rows.length) return null;
         const { settings, revision } = rows[0];
         return { settings: typeof settings === 'string' ? JSON.parse(settings) : settings, revision };
     }
+    async function load(courseId = null) {
+        if (courseId && COURSE.test(courseId)) {
+            const own = await row(courseId);
+            if (own) return { ...own, inherited: false, courseId };
+            const base = await row(PROJECT.id);
+            return { settings: base ? base.settings : emptySettings(), revision: 0, inherited: true, courseId };
+        }
+        return { ...(await row(PROJECT.id) || { settings: emptySettings(), revision: 0 }), inherited: false, courseId: null };
+    }
+    // The course named by the manager's X-ECS-Course header; none or malformed means the default set.
+    const courseOf = req => { const v = req.get('X-ECS-Course'); return typeof v === 'string' && COURSE.test(v) ? v : null; };
+
+    // True only for the local manager dashboard (same checks as localAdminOnly, without answering the request).
+    const isLocalAdmin = req => env.NODE_ENV !== 'production' && env.ECS_LOCAL_ADMIN === 'true'
+        && ['localhost:4000', '127.0.0.1:4000', 'server:4000'].includes(req.get('Host'))
+        && (!req.get('Origin') || ['http://localhost:3000', 'http://127.0.0.1:3000'].includes(req.get('Origin'))) && req.get('Sec-Fetch-Site') !== 'cross-site';
 
     function localAdminOnly(req, res, next) {
         res.set('Cache-Control', 'no-store');
@@ -99,9 +119,29 @@ function installProjectSettings(app, db, env = process.env, options = {}) {
         return res.status(503).json({ error: 'Could not access project settings. Try again.' });
     }
 
+    // Courses with their own saved copy: editing the default set does not reach them.
+    async function ownCopies() {
+        try {
+            const [rows] = await db.execute('SELECT a.id FROM ecs_project_settings s JOIN ecs_assignments a ON a.id = s.project_id WHERE a.archived = 0');
+            return rows.map(row => row.id);
+        } catch (error) { if (error.code === 'ER_NO_SUCH_TABLE') return []; throw error; }
+    }
     app.get(SETTINGS_PATH, localAdminOnly, async (req, res) => {
         try {
-            res.json({ project: PROJECT, ...await load() });
+            const course = courseOf(req);
+            res.json({ project: PROJECT, ...await load(course), ...(course ? {} : { ownCopies: await ownCopies() }) });
+        } catch {
+            unavailable(res);
+        }
+    });
+
+    // A course stops keeping its own copy and follows the default set again (criteria, source text and worksheet options).
+    app.delete(SETTINGS_PATH, localAdminOnly, async (req, res) => {
+        const course = courseOf(req);
+        if (!course) return res.status(400).json({ error: 'Choose a course first. The default set cannot be removed.' });
+        try {
+            await db.execute('DELETE FROM ecs_project_settings WHERE project_id = ?', [course]);
+            res.json({ project: PROJECT, ...await load(course) });
         } catch {
             unavailable(res);
         }
@@ -113,16 +153,18 @@ function installProjectSettings(app, db, env = process.env, options = {}) {
         if (!settings || !Number.isSafeInteger(revision) || revision < 0) {
             return res.status(400).json({ error: 'Check the settings fields and try again.' });
         }
+        const key = courseOf(req) || PROJECT.id;
         try {
+            if (!(await courseExists(db, courseOf(req)))) return res.status(404).json(NO_COURSE);
             const json = JSON.stringify(settings);
             const [result] = revision === 0
                 ? await db.execute(
                     'INSERT IGNORE INTO ecs_project_settings (project_id, settings, revision) VALUES (?, ?, 1)',
-                    [PROJECT.id, json]
+                    [key, json]
                 )
                 : await db.execute(
                     'UPDATE ecs_project_settings SET settings = ?, revision = revision + 1 WHERE project_id = ? AND revision = ?',
-                    [json, PROJECT.id, revision]
+                    [json, key, revision]
                 );
             if (!result.affectedRows) {
                 return res.status(409).json({ error: 'Settings changed in another session. Reopen the dashboard before saving again.' });
@@ -136,7 +178,8 @@ function installProjectSettings(app, db, env = process.env, options = {}) {
     app.get('/api/project-guidance', async (req, res) => {
         res.set('Cache-Control', 'no-store');
         try {
-            const { settings } = await load();
+            // Only the manager's own preview may name a course; anyone else gets the default set (students use /api/workspace/guidance).
+            const { settings } = await load(isLocalAdmin(req) ? courseOf(req) : null);
             res.json({ criteria: studentGuidance(settings), requiredFaces: settings.cycle1?.requiredFaces || [] });
         } catch {
             unavailable(res);
@@ -144,6 +187,8 @@ function installProjectSettings(app, db, env = process.env, options = {}) {
     });
 
     if (options.complete) require('./corpusInput').installCorpusInput(app, db, localAdminOnly, normalizeSettings, options.complete, FACES, options.protection);
+    // The same local-development guard, for the other manager-only routes (assignments, corpus map).
+    load.adminGuard = localAdminOnly;
     return load;
 }
 

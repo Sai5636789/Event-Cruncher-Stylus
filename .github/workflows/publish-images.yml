@@ -8,7 +8,7 @@ name: Publish images
 # a feature branch (workflow_dispatch) can be used to test the build without
 # deploying it.
 #
-# The weekly schedule rebuilds both images and pulls the current base tags
+# The weekly schedule rebuilds all images and pulls the current base tags
 # (nginx:stable, node:22-bookworm). That is how security releases reach the VM
 # without pinning a version in the Dockerfiles. Watchtower then replaces the
 # running containers. The schedule runs only after this file is on main.
@@ -46,10 +46,22 @@ jobs:
           - name: ecs-tts
             context: ./tts
             dockerfile: ./tts/Dockerfile
+          # Grammar Cruncher's student app with the Recording Space, served at /grammar/.
+          # Built from the apps/grammar-cruncher submodule (a public repository) plus gc-overlay/.
+          - name: ecs-gc
+            context: .
+            dockerfile: ./gc-overlay/gc.Dockerfile
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          # Only the Grammar Cruncher image needs the submodule. The overlay's pin check reads its commit.
+          submodules: ${{ matrix.image.name == 'ecs-gc' }}
+
+      - name: Add the Recording Space to Grammar Cruncher
+        if: matrix.image.name == 'ecs-gc'
+        run: gc-overlay/apply.sh
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3

@@ -4,10 +4,12 @@ function installWorkspaceLogout(app, identity, authenticate) {
         if (!req.is('application/json') || req.headers['x-ecs-workspace-user'] !== String(req.workspaceUser)) {
             return res.status(409).json({ error: 'Reload your workspace before signing out.', code: 'WORKSPACE_IDENTITY_CHANGED' });
         }
+        // { everywhere: true } ends every session of this person (other devices and hostnames too), for shared computers.
+        const everywhere = req.body?.everywhere === true;
         try {
-            await identity.revoke(req);
+            await (everywhere ? identity.revokeEverywhere(req) : identity.revoke(req));
             identity.clearSessionCookies(req, res);
-            res.json({ loggedOut: true, logoutUrl: identity.mode === 'shibboleth' ? identity.logoutPath : null });
+            res.json({ loggedOut: true, everywhere, logoutUrl: identity.mode === 'shibboleth' ? identity.logoutPath : null });
         } catch {
             res.status(503).json({ error: 'Could not end the server session. Your private data is hidden. Retry logout.' });
         }

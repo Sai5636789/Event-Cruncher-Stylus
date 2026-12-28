@@ -12,7 +12,7 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  background-color: #f4f0ea; /* warm off-white — harmonises with fresco */
+  background-color: #f2f2f2; /* neutral off-white, so the greyscale fresco reads grey */
 }
 
 /* ── Background image (watermark layer) ─────────────────── */
@@ -85,7 +85,7 @@
 
   /* Thin accent border — neutral, clean */
   border: 1.5px solid rgba(26, 26, 46, 0.12);
-  background: rgba(255, 255, 255, 0.55);
+  background: rgba(232, 232, 232, 0.85); /* neutral grey, to match the fresco */
 }
 
 /* Hover / focus — lift, no glass */

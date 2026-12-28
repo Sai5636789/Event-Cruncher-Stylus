@@ -1,3 +1,4 @@
+const REMOVED_COURSE = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { FACES, emptySettings, installProjectSettings } = require('./projectSettings');
@@ -8,20 +9,25 @@ const guidancePath = '/api/project-guidance';
 
 function fixture(env = { ECS_LOCAL_ADMIN: 'true' }) {
     const routes = new Map();
-    let saved;
     const app = {
         get: (path, ...handlers) => routes.set('GET ' + path, handlers),
         put: (path, ...handlers) => routes.set('PUT ' + path, handlers),
+        delete: (path, ...handlers) => routes.set('DELETE ' + path, handlers),
     };
+    const store = new Map();
     const db = {
         async execute(sql, args) {
-            if (sql.startsWith('SELECT')) return [saved ? [saved] : []];
+            if (/FROM ecs_project_settings s JOIN ecs_assignments/.test(sql)) return [[...store.keys()].filter(key => key !== 'ecs').map(id => ({ id }))];
+            if (sql.startsWith('DELETE')) { store.delete(args[0]); return [{ affectedRows: 1 }]; }
+            if (/FROM ecs_assignments/.test(sql)) return [args[0] === REMOVED_COURSE ? [] : [{ 1: 1 }]];   // every course exists except the removed one
+            if (sql.startsWith('SELECT')) return [store.has(args[0]) ? [store.get(args[0])] : []];
             if (sql.startsWith('INSERT')) {
-                if (saved) return [{ affectedRows: 0 }];
-                saved = { settings: args[1], revision: 1 };
+                if (store.has(args[0])) return [{ affectedRows: 0 }];
+                store.set(args[0], { settings: args[1], revision: 1 });
             } else {
-                if (saved?.revision !== args[2]) return [{ affectedRows: 0 }];
-                saved = { settings: args[0], revision: saved.revision + 1 };
+                const row = store.get(args[1]);
+                if (row?.revision !== args[2]) return [{ affectedRows: 0 }];
+                store.set(args[1], { settings: args[0], revision: row.revision + 1 });
             }
             return [{ affectedRows: 1 }];
         },
@@ -36,7 +42,9 @@ function fixture(env = { ECS_LOCAL_ADMIN: 'true' }) {
             status(code) { result.status = code; return this; },
             json(data) { result.data = data; },
         };
-        await first(req, res, () => last(req, res));
+        let pending;
+        await first(req, res, () => { pending = last(req, res); });
+        await pending;
         return result;
     }
     return { load, request };
@@ -88,7 +96,7 @@ test('admin access is local only and cannot select another project', async () =>
     const { request } = fixture();
     assert.equal((await request('GET', adminPath, { query: { projectId: 'another' } })).status, 400);
     assert.equal((await request('PUT', adminPath, { body: { projectId: 'another' } })).status, 400);
-    assert.equal((await request('GET', adminPath, { headers: { Origin: 'http://localhost:8080' } })).status, 403);
+    assert.equal((await request('GET', adminPath, { headers: { Origin: 'http://localhost:3001' } })).status, 403);
     assert.equal((await request('PUT', adminPath, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
     assert.equal((await request('GET', adminPath, { headers: { Host: 'untrusted.example:4000' } })).status, 403);
 });
@@ -104,4 +112,42 @@ test('unconfigured generation keeps the original prompt and configured output re
     await assert.rejects(generateSimulation('student answers', settings, async () => ({
         ...response, scenario: 'Echo: ' + settings.adminInstructions,
     })), /echoed private settings/);
+});
+
+test('each course keeps its own settings and starts from the default set', async () => {
+    const { request } = fixture();
+    const course = '11111111-1111-4111-8111-111111111111', other = '22222222-2222-4222-8222-222222222222';
+    const base = (await request('GET', adminPath)).data.settings;
+    base.sourceMaterial = 'German skit material';
+    await request('PUT', adminPath, { body: { settings: base, revision: 0 } });
+    const fresh = await request('GET', adminPath, { headers: { 'X-ECS-Course': course } });
+    assert.equal(fresh.data.revision, 0);
+    assert.equal(fresh.data.inherited, true);
+    assert.equal(fresh.data.settings.sourceMaterial, 'German skit material');
+    const own = { ...fresh.data.settings, sourceMaterial: 'MEM 3510 material' };
+    assert.equal((await request('PUT', adminPath, { body: { settings: own, revision: 0 }, headers: { 'X-ECS-Course': course } })).status, 200);
+    assert.equal((await request('GET', adminPath, { headers: { 'X-ECS-Course': course } })).data.settings.sourceMaterial, 'MEM 3510 material');
+    assert.equal((await request('GET', adminPath)).data.settings.sourceMaterial, 'German skit material');
+    assert.equal((await request('GET', adminPath, { headers: { 'X-ECS-Course': other } })).data.settings.sourceMaterial, 'German skit material');
+});
+
+test('the default set names courses with their own copy, and a course can follow the default set again', async () => {
+    const { request } = fixture();
+    const course = '33333333-3333-4333-8333-333333333333', headers = { 'X-ECS-Course': course };
+    const base = (await request('GET', adminPath)).data.settings;
+    await request('PUT', adminPath, { body: { settings: { ...base, sourceMaterial: 'default text' }, revision: 0 } });
+    assert.deepEqual((await request('GET', adminPath)).data.ownCopies, []);
+    const fresh = (await request('GET', adminPath, { headers })).data.settings;
+    await request('PUT', adminPath, { body: { settings: { ...fresh, sourceMaterial: 'course text' }, revision: 0 }, headers });
+    assert.deepEqual((await request('GET', adminPath)).data.ownCopies, [course]);
+    // Editing the default set does not reach the course while it keeps its own copy.
+    const def = await request('GET', adminPath);
+    await request('PUT', adminPath, { body: { settings: { ...def.data.settings, sourceMaterial: 'new default' }, revision: def.data.revision } });
+    assert.equal((await request('GET', adminPath, { headers })).data.settings.sourceMaterial, 'course text');
+    const back = await request('DELETE', adminPath, { headers });
+    assert.equal(back.status, 200);
+    assert.equal(back.data.inherited, true);
+    assert.equal(back.data.settings.sourceMaterial, 'new default');
+    assert.deepEqual((await request('GET', adminPath)).data.ownCopies, []);
+    assert.equal((await request('DELETE', adminPath)).status, 400);   // the default set itself cannot be removed
 });

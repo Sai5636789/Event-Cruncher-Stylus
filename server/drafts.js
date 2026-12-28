@@ -41,10 +41,21 @@ function installDrafts(app, db, authenticate) {
     const present = row => ({ id: row.id, title: row.title, createdAt: row.created_at, updatedAt: row.updated_at });
     const draftId = (req, res) => CONTEXT.test(req.params.id) ? req.params.id : (res.status(404).json({ error: 'Draft not found.' }), null);
 
+    // Which course (assignment) each draft belongs to, so a student in several courses can tell their drafts apart.
+    // The assignment tables are created by assignments.js; if they are not there yet, drafts simply show no course.
+    async function courses(workspaceId) {
+        try {
+            await app.locals.assignmentsReady?.();
+            const [rows] = await db.execute(`SELECT d.context_id, a.id, a.name, a.\`rule\` AS rule FROM draft_assignments d JOIN ecs_assignments a ON a.id = d.assignment_id
+                WHERE d.workspace_id = ? AND a.archived = 0`, [workspaceId]);
+            return new Map(rows.map(row => [row.context_id, { id: row.id, name: row.name, rule: row.rule }]));
+        } catch { return new Map(); }
+    }
     app.get('/api/drafts', authenticate, route(async (req, res) => {
         const [rows] = await db.execute(`SELECT id, title, created_at, updated_at FROM workspace_drafts
             WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC, created_at DESC LIMIT ${MAX_DRAFTS}`, [req.workspaceUser]);
-        res.json({ drafts: rows.map(present) });
+        const byDraft = await courses(req.workspaceUser);
+        res.json({ drafts: rows.map(row => ({ ...present(row), course: byDraft.get(row.id) || null })) });
     }));
     app.post('/api/drafts', authenticate, route(async (req, res) => {
         const title = req.body?.title === undefined ? 'Untitled draft' : req.body.title;
@@ -52,9 +63,25 @@ function installDrafts(app, db, authenticate) {
         const [[{ total }]] = await db.execute('SELECT COUNT(*) AS total FROM workspace_drafts WHERE workspace_id = ? AND deleted_at IS NULL', [req.workspaceUser]);
         if (total >= MAX_DRAFTS) return res.status(409).json({ error: `You can keep up to ${MAX_DRAFTS} drafts. Delete one first.` });
         const id = randomUUID();
+        let course = req.body?.assignmentId;
+        if (course !== undefined && course !== null && (typeof course !== 'string' || !/^[a-f0-9-]{36}$/.test(course))) return res.status(400).json({ error: 'Choose a course from the list.' });
+        const enrolment = app.locals.studentCourses;
+        // A student's new drafts are in their own course; naming another course is refused.
+        if (!course && enrolment) course = await enrolment.studentCourse(req.workspaceUser);
+        if (course) {
+            await app.locals.assignmentsReady?.();
+            const [found] = await db.execute('SELECT 1 FROM ecs_assignments WHERE id = ? AND archived = 0', [course]);
+            if (!found.length) return res.status(404).json({ error: 'That course is no longer available.' });
+            if (enrolment && !(await enrolment.claimCourse(req.workspaceUser, course))) return res.status(403).json(enrolment.OTHER_COURSE);
+        }
         await db.execute('INSERT INTO workspace_drafts (workspace_id, id, title) VALUES (?, ?, ?)', [req.workspaceUser, id, title.trim()]);
+        if (course) {
+            // A draft started "in a course" must not be left behind without one.
+            try { await db.execute('INSERT INTO draft_assignments (workspace_id, context_id, assignment_id) VALUES (?, ?, ?)', [req.workspaceUser, id, course]); }
+            catch (error) { await db.execute('DELETE FROM workspace_drafts WHERE workspace_id = ? AND id = ?', [req.workspaceUser, id]).catch(() => {}); throw error; }
+        }
         const [rows] = await db.execute('SELECT id, title, created_at, updated_at FROM workspace_drafts WHERE workspace_id = ? AND id = ?', [req.workspaceUser, id]);
-        res.status(201).json({ draft: present(rows[0]) });
+        res.status(201).json({ draft: { ...present(rows[0]), course: (await courses(req.workspaceUser)).get(id) || null } });
     }));
     app.put('/api/drafts/:id', authenticate, route(async (req, res) => {
         const id = draftId(req, res); if (!id) return;

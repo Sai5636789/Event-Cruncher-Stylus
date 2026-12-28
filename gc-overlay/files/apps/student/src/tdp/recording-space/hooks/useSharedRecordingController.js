@@ -8,7 +8,13 @@ import {
   fetchRecordingAudioUrl,
   deleteRemoteRecording,
   selectSavedTake,
+  getEcsUserId,
 } from '../services/recordingApi';
+import { takeVault, takeKey } from '../services/takeVault';
+import { getRecordingContext } from '../services/recordingTab';
+import { LOGIN_RESTORED_EVENT, getWorkspaceSession } from '../services/workspaceSession';
+
+const plural = (n, one, many) => (n === 1 ? one : many);
 
 function removeActEntry(entries, actId) {
   const next = { ...entries };
@@ -161,6 +167,89 @@ export default function useSharedRecordingController(initialSelectedActId = null
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Takes recorded but not yet saved to the server are kept on this computer (services/takeVault.js), so a reload,
+  // an expired login or a dropped connection cannot lose them. The vault mirrors the pending takes below.
+  const vaultedRef = useRef(new Map()); // key -> { blob, parts }
+  const [vaultReady, setVaultReady] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    const userId = getEcsUserId();
+    const contextId = getRecordingContext();
+    const scriptId = getScriptId();
+    if (userId == null || !contextId) { setVaultReady(true); return undefined; }
+    takeVault.list({ userId, contextId, scriptId })
+      .then((rows) => {
+        if (cancelled) return;
+        const acts = new Set((recordingData.getState().speechActs || []).map((act) => act.id));
+        const originals = {};
+        const retakes = {};
+        rows.forEach((row) => {
+          if (!acts.has(row.actId)) return; // the line was removed from the script; the entry expires on its own
+          const target = row.slot === 'retake' ? retakes : originals;
+          if (target[row.actId]) return; // newest first
+          target[row.actId] = {
+            audioUrl: URL.createObjectURL(row.blob), blob: row.blob, duration: row.duration, mimeType: row.mimeType, restored: true,
+            ...(row.replacesOriginalId ? { replacesOriginalId: row.replacesOriginalId, replacesRetakeId: row.replacesRetakeId || undefined } : {}),
+          };
+          const parts = { userId, contextId, scriptId, actId: row.actId, slot: row.slot };
+          vaultedRef.current.set(takeKey(parts), { blob: row.blob, parts });
+        });
+        const count = Object.keys(originals).length + Object.keys(retakes).length;
+        if (!count) return;
+        // Anything recorded in this page already wins over an older copy.
+        setPendingOriginals((prev) => ({ ...originals, ...prev }));
+        setPendingRetakes((prev) => ({ ...retakes, ...prev }));
+        setReviewSelections((prev) => {
+          const next = { ...prev };
+          Object.keys(originals).forEach((id) => { if (!next[id]) next[id] = 'original'; });
+          Object.keys(retakes).forEach((id) => { if (!next[id]) next[id] = 'retake'; });
+          return next;
+        });
+        setSaveStatus((prev) => {
+          const next = { ...prev };
+          Object.keys(originals).forEach((id) => { if (next[id] !== 'saving') next[id] = 'idle'; });
+          return next;
+        });
+        setWarningMessage(`${count} ${plural(count, 'recording', 'recordings')} from earlier ${plural(count, 'was', 'were')} not saved yet and ${plural(count, 'has', 'have')} been kept. Listen, then press Save.`);
+      })
+      .catch((err) => console.warn('[TDP] Could not read unsaved takes:', err.message))
+      .finally(() => { if (!cancelled) setVaultReady(true); });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!vaultReady) return;
+    const userId = getEcsUserId();
+    const contextId = getRecordingContext();
+    const scriptId = getScriptId();
+    if (userId == null || !contextId) return;
+    const wanted = new Map();
+    const collect = (entries, slot) => Object.keys(entries).forEach((actId) => {
+      const take = entries[actId];
+      // A promoted saved Retake has no local audio: it is already on the server.
+      if (!take || typeof Blob === 'undefined' || !(take.blob instanceof Blob)) return;
+      const parts = { userId, contextId, scriptId, actId, slot };
+      wanted.set(takeKey(parts), { parts, take });
+    });
+    collect(pendingOriginals, 'original');
+    collect(pendingRetakes, 'retake');
+    const known = vaultedRef.current;
+    wanted.forEach(({ parts, take }, key) => {
+      const previous = known.get(key);
+      if (previous && previous.blob === take.blob && previous.replaces === take.replacesOriginalId) return;
+      known.set(key, { blob: take.blob, parts, replaces: take.replacesOriginalId });
+      takeVault.put({ ...parts, blob: take.blob, duration: take.duration, mimeType: take.mimeType,
+        replacesOriginalId: take.replacesOriginalId, replacesRetakeId: take.replacesRetakeId })
+        .catch((err) => console.warn('[TDP] Could not keep an unsaved take on this computer:', err.message));
+    });
+    Array.from(known.keys()).forEach((key) => {
+      if (wanted.has(key)) return;
+      const { parts } = known.get(key);
+      known.delete(key);
+      takeVault.remove(parts).catch(() => {});
+    });
+  }, [pendingOriginals, pendingRetakes, vaultReady]);
 
   // Detect output device type ('headphones' | 'speakers' | 'unknown')
   const detectOutputType = useCallback(async () => {
@@ -814,10 +903,33 @@ export default function useSharedRecordingController(initialSelectedActId = null
     } catch (error) {
       console.warn('[TDP] Could not save Original:', error.message);
       setSaveStatus((prev) => ({ ...prev, [actId]: 'error' }));
+      // The take stays pending (and on this computer) until a save succeeds.
+      setWarningMessage(error.code === 'LOGIN_EXPIRED' || getWorkspaceSession().loginExpired
+        ? 'Your login has expired. This recording is kept on this computer and is saved as soon as you sign in again.'
+        : 'This recording is not saved yet. It is kept on this computer; press Save to try again.');
     } finally {
       originalSavesRef.current.delete(actId);
     }
   }, [pendingOriginals, pendingRetakes, stopPlaybackForTakeChange]);
+
+  // After signing in again (or when the connection returns), takes whose save failed are sent again.
+  const saveOriginalRef = useRef(saveOriginal);
+  const saveStatusRef = useRef(saveStatus);
+  saveOriginalRef.current = saveOriginal;
+  saveStatusRef.current = saveStatus;
+  useEffect(() => {
+    const retry = () => {
+      Object.keys(pendingOriginalsRef.current).forEach((actId) => {
+        if (saveStatusRef.current[actId] === 'error') saveOriginalRef.current(actId);
+      });
+    };
+    window.addEventListener(LOGIN_RESTORED_EVENT, retry);
+    window.addEventListener('online', retry);
+    return () => {
+      window.removeEventListener(LOGIN_RESTORED_EVENT, retry);
+      window.removeEventListener('online', retry);
+    };
+  }, []);
 
   const selectTake = useCallback(async (actId, take) => {
     const targetActId = actId || selectedSpeechActId;

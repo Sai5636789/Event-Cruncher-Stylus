@@ -108,14 +108,42 @@ services:
     ports:
       # The Shibboleth proxy on the VM connects here. Set CLIENT_BIND to another
       # address only if the proxy runs on a different machine.
+      # The three ports in the request to UF IT, all served by this container:
+      # 3000 ECS, 3001 Grammar Cruncher (/grammar/), 3003 the landing page.
       - "${CLIENT_BIND:-127.0.0.1}:${CLIENT_PORT:-3000}:${CLIENT_PORT:-3000}"
+      - "${CLIENT_BIND:-127.0.0.1}:${GC_PORT:-3001}:${GC_PORT:-3001}"
+      - "${CLIENT_BIND:-127.0.0.1}:${LANDING_PORT:-3003}:${LANDING_PORT:-3003}"
     environment:
       CLIENT_PORT: "${CLIENT_PORT:-3000}"
+      GC_PORT: "${GC_PORT:-3001}"
+      LANDING_PORT: "${LANDING_PORT:-3003}"
       # Empty means the browser calls the API on the same origin as the client.
       API_BASE_URL: "${API_BASE_URL:-}"
       API_UPSTREAM: "${API_UPSTREAM:-http://server:${SERVER_PORT:-4000}}"
       CLIENT_MAX_BODY_SIZE: "${CLIENT_MAX_BODY_SIZE:-100m}"
       PROXY_READ_TIMEOUT: "${PROXY_READ_TIMEOUT:-300s}"
+      # Grammar Cruncher with the Recording Space, served at /grammar/ (the gc service below).
+      GC_UPSTREAM: "${GC_UPSTREAM:-http://gc:8080}"
+      # Several hostnames: what each one's root page opens, and the optional home hostname (see .env.example).
+      ECS_HOST_ROOTS: "${ECS_HOST_ROOTS:-}"
+      ECS_HOME_ORIGIN: "${ECS_HOME_ORIGIN:-}"
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
+    networks:
+      - ecs-net
+
+  # Grammar Cruncher's student app with the ECS Recording Space, built from the apps/grammar-cruncher submodule
+  # plus gc-overlay/ (gc-overlay/gc.Dockerfile). Reached only through the client's nginx at /grammar/, so it sits
+  # behind the same Shibboleth sign-in as ECS. Its grammar content comes from the real Grammar Cruncher API;
+  # the demo's mock backend and the Grammar Cruncher admin app are not part of production.
+  gc:
+    image: "${ECS_GC_IMAGE:-ghcr.io/humanities-ai/ecs-gc:latest}"
+    container_name: ecs-gc
+    restart: unless-stopped
+    # No published port.
+    environment:
+      GC_API_URL: "${GC_API_URL:-https://grammarcruncher.languages.ufl.edu/api}"
+      GC_RULES_URL: "${GC_RULES_URL:-}"
     labels:
       - "com.centurylinklabs.watchtower.enable=true"
     networks:
@@ -129,6 +157,9 @@ services:
     environment:
       TTS_LANGUAGE: "${TTS_LANGUAGE:-de}"
       TTS_DEVICE: "${TTS_DEVICE:-auto}"
+      TTS_EXAGGERATION: "${TTS_EXAGGERATION:-0.25}"
+      TTS_CFG_WEIGHT: "${TTS_CFG_WEIGHT:-0.2}"
+      TTS_TEMPERATURE: "${TTS_TEMPERATURE:-0.05}"
     volumes:
       # Model files (several GB) download on first use and are kept here.
       - ecs-tts-models:/models

@@ -1,6 +1,9 @@
+import appConfig from '../config/appConfig';
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { workspaceFetch, workspaceUrl } from '../project/workspaceFetch';
 import { getRecordingContext } from '../project/recordingTab';
+import ReviewPanel from '../review/ReviewPanel';
+import ScriptFirstPanel from './ScriptFirstPanel';
 import './cycle1.css';
 const api = async (path, data, method) => {
   const response = await workspaceFetch('/api/cycle1' + path, method ? { method } : data === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
@@ -12,7 +15,9 @@ const allLines = script => script?.scenes.flatMap(scene => scene.lines) || [];
 const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, beforeSpin, onSpinAnimation, onReopen, onBusyChange, onDraftStateChange }, ref) {
   const [state, setState] = useState(null), [projects, setProjects] = useState([]);
   const [busy, setBusy] = useState(false), [status, setStatus] = useState(''), [error, setError] = useState('');
-  const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [workspaceOpen, setWorkspaceOpen] = useState(false), [scriptGate, setScriptGate] = useState('');
+  const [view, setView] = useState('skit');     // the workspace shows either the skit or its Engine 2 result, never both at once
+  const [engineRuns, setEngineRuns] = useState(0), [engineBusy, setEngineBusy] = useState(false);   // one run of Engine 2 for each press of its button
   const [open, setOpen] = useState(false), [edits, setEdits] = useState({}), [history, setHistory] = useState([]), [showHistory, setShowHistory] = useState(false);
   const workspacePanel = useRef(null);
   const panel = useRef(null), returnFocus = useRef(null), lock = useRef(false), requestId = useRef(null);
@@ -38,6 +43,7 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
   async function spin() {
     if (project?.busy) return;
     if (spinBlocked) return;
+    if (scriptGate) { setWorkspaceOpen(true); setError(scriptGate); return; }       // the instructor holds the Spin until the script is complete
     if (!begin()) return;
     setWorkspaceOpen(true);
     spinActive.current = true;
@@ -69,7 +75,7 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
     if (!begin()) return;
     try {
       const data = await api(`/projects/${project.id}/review`, { version: project.version, finish: true, lines: allLines(script).map(line => ({ id: line.id, text: line.text, comment: line.comment || '' })) });
-      setState(data); setStatus('Skit approved. You can now generate the German audio and export.');
+      setState(data); setStatus('Skit approved. You can generate the audio, or press Run Engine 2 to check your worksheets and skit.');
     } catch (reason) { setError(reason.message); } finally { end(); }
   }
   async function clearDrafts() {
@@ -159,18 +165,27 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
   const disabled = busy || !!project?.busy;
   const approved = !!script && project.reviewedVersion === project.version;
   const audioPlayer = line => { const clip = state?.audio?.find(row => row.lineId === line.id); return clip?.assetId ? <audio controls preload="none" aria-label={`Draft audio for ${names[line.speakerId]}`} src={assetUrl(clip.assetId)} /> : <span className="cycle1-muted">{clip?.status === 'failed' ? 'Audio failed — retry available' : 'Current wording needs audio'}</span>; };
-  const recordingBase = process.env.REACT_APP_RECORDING_SPACE_URL || (['localhost', '127.0.0.1'].includes(window.location.hostname) ? `${window.location.protocol}//${window.location.hostname}:8080/` : '/grammar/');
+  const recordingBase = process.env.REACT_APP_RECORDING_SPACE_URL || appConfig.GC_URL;
   return <section className="cycle1-workspace" aria-label="Cycle 1 skit workflow">
     {workspaceOpen && !open && <div className="cycle1-overlay"><section ref={workspacePanel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="cycle1-workspace-title" className="cycle1-review">
     <div className="cycle1-bar"><h2 id="cycle1-workspace-title">Skit workspace</h2><span><button type="button" disabled={busy} onClick={() => setWorkspaceOpen(false)}>Return to worksheets</button> <button type="button" className="cycle1-x" aria-label="Close skit workspace" title="Close" disabled={busy} onClick={() => setWorkspaceOpen(false)}>✕</button></span></div>
+    <ScriptFirstPanel onGate={setScriptGate} disabled={disabled} />
     <div className="cycle1-actions cycle1-workspace-actions">
-      <button type="button" disabled={disabled || !!spinBlocked} title={spinBlocked || undefined} onClick={spin}>{script ? 'Generate new draft' : 'Generate skit'}</button>
+      <button type="button" disabled={disabled || !!spinBlocked || !!scriptGate} title={spinBlocked || scriptGate || undefined} onClick={spin}>{script ? 'Generate new draft' : 'Generate skit'}</button>
       {script && !approved && <button type="button" className="cycle1-primary" disabled={disabled} onClick={approve}>Approve skit</button>}
       {script && <button type="button" disabled={disabled} onClick={review}>{approved ? 'Review draft' : 'Edit skit'}</button>}
+      {script && <button type="button" className="cycle1-primary" disabled={disabled || engineBusy} title="Check your worksheets and your skit as it is now, with your edits"
+        onClick={() => { setView('check'); setEngineRuns(n => n + 1); }}>{engineBusy ? 'Engine 2 is running…' : 'Run Engine 2'}</button>}
       {(!script || approved) && <button type="button" disabled={disabled} onClick={clearDrafts}>Clear this skit</button>}
     </div>
     <p role="status">{project?.busy ? 'A saved draft operation is running. Checking its status…' : status}</p>
     {error && <p role="alert" className="cycle1-error">{error}</p>}
+    {script && <div className="cycle1-views" role="group" aria-label="What to show">
+      <button type="button" aria-pressed={view === 'skit'} className={view === 'skit' ? 'cycle1-view-on' : ''} onClick={() => setView('skit')}>Original skit</button>
+      <button type="button" aria-pressed={view === 'check'} className={view === 'check' ? 'cycle1-view-on' : ''} onClick={() => setView('check')}>Engine 2 result</button>
+    </div>}
+    {script && <div hidden={view !== 'check'}><ReviewPanel compact beforeCheck={beforeSpin} autoCheckKey={null} runKey={engineRuns} onBusy={setEngineBusy} disabled={disabled} /></div>}
+    <div hidden={!!script && view === 'check'}>
     {(!script || approved) && <details open={!script}><summary>Saved skit for this worksheet draft</summary><p className="cycle1-muted">Opening the skit restores the worksheet answers used to generate it.</p>
       <button type="button" disabled={disabled} onClick={() => list().catch(reason => setError(reason.message))}>Refresh saved drafts</button>
       {!projects.length && <p>No skit saved for this worksheet draft yet.</p>}
@@ -189,11 +204,13 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
       </section>)}
       {approved && <><h3>Saved exports</h3><p className="cycle1-muted">Use the PPTX and MP4 buttons in the worksheet toolbar to export this saved version.</p><ul>{state.exports.map(file => <li key={file.id}>{file.kind.toUpperCase()} · v{file.version} · {file.status} {file.status === 'ready' && <a href={assetUrl(file.id)}>Download</a>}{file.status === 'failed' && <span> — retry from the worksheet toolbar</span>}{file.status === 'ready' && file.kind === 'mp4' && <video controls preload="none" src={assetUrl(file.id) + (assetUrl(file.id).includes('?') ? '&' : '?') + 'preview=1'} />}</li>)}</ul></>}
     </details>}
+    </div>
     </section></div>}
     {open && <div className="cycle1-overlay"><section ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="cycle1-review-title" className="cycle1-review">
       <div className="cycle1-bar"><h2 id="cycle1-review-title">Review draft · v{project.version}</h2><button type="button" disabled={busy} onClick={close}>Close review</button></div>
       {error && <p role="alert" className="cycle1-error">{error}</p>}
       <p>Revise the dialogue, explain your changes, and compare it with the original. This remains Cycle 1.</p>
+      <div className="cycle1-review-split"><div className="cycle1-review-lines">
       {script.scenes.map(scene => <section key={scene.id}><h3>{scene.title}</h3>{scene.lines.map(line => <div key={line.id} className="cycle1-line">
         <strong>{names[line.speakerId]}</strong><p className="cycle1-original">Original: {originals[line.id] || 'Added in a later generated draft'}</p>
         <label>Revised dialogue<textarea disabled={busy} maxLength={1000} rows={3} value={edits[line.id]?.text || ''} onChange={event => { const text = event.target.value; setEdits(current => ({ ...current, [line.id]: { ...current[line.id], text } })); }} /></label>
@@ -201,6 +218,8 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
       </div>)}</section>)}
       <div className="cycle1-actions"><button type="button" disabled={busy} onClick={() => saveReview(false)}>Save revisions</button><button type="button" disabled={busy} onClick={() => saveReview(true)}>Finish review</button><button type="button" disabled={busy} onClick={viewHistory}>Version history</button></div>
       {showHistory && history.map(item => <details key={item.version}><summary>Version {item.version} · editor {item.editorId} · {new Date(item.editedAt).toLocaleString()}</summary>{allLines(item.script).map(line => <div key={line.id}><p>{line.text}{line.comment && <em> — {line.comment}</em>}</p>{item.audio?.find(clip => clip.lineId === line.id)?.assetId && <audio controls preload="none" aria-label={`Version ${item.version} audio`} src={assetUrl(item.audio.find(clip => clip.lineId === line.id).assetId)} />}</div>)}</details>)}
+      </div>
+      <aside className="cycle1-review-findings" aria-label="Next step"><p className="cycle1-muted">When you have finished editing: choose <strong>Save revisions</strong>, close this window and press <strong>Run Engine 2</strong>. Engine 2 then checks your worksheets against your edited skit, exactly as you saved it here.</p></aside></div>
     </section></div>}
   </section>;
 });

@@ -31,7 +31,17 @@ export function createDraftSession(env = {}) {
       userId = signedInUserId;
       let { drafts } = await api('/api/drafts');
       const asked = new URL(where().href).searchParams.get('draft');
-      let chosen = [asked, remembered()].filter(id => UUID.test(id || '')).map(id => drafts.find(d => d.id === id)).find(Boolean) || drafts[0];
+      // A link from the instructor (?course=…) opens the student's latest draft in that course, or starts one there, so they never land in the wrong course.
+      const course = new URL(where().href).searchParams.get('course');
+      let chosen = [asked, remembered()].filter(id => UUID.test(id || '')).map(id => drafts.find(d => d.id === id)).find(Boolean);
+      if (UUID.test(course || '') && !(asked && chosen)) {
+        chosen = drafts.find(d => d.course?.id === course);
+        if (!chosen) {
+          try { chosen = (await api('/api/drafts', { method: 'POST', body: JSON.stringify({ title: 'My draft', assignmentId: course }) })).draft; drafts = [chosen, ...drafts]; }
+          catch (_) { chosen = undefined; }
+        }
+      }
+      chosen = chosen || drafts[0];
       if (!chosen) { chosen = (await api('/api/drafts', { method: 'POST', body: JSON.stringify({ title: 'My first draft' }) })).draft; drafts = [chosen]; }
       current = chosen.id;
       try {
@@ -54,7 +64,7 @@ export function createDraftSession(env = {}) {
   }
   return {
     prepare, open, linkFor, get: () => current,
-    async create(title) { const { draft } = await api('/api/drafts', { method: 'POST', body: JSON.stringify(title ? { title } : {}) }); return draft; },
+    async create(title, assignmentId) { const { draft } = await api('/api/drafts', { method: 'POST', body: JSON.stringify({ ...(title ? { title } : {}), ...(assignmentId ? { assignmentId } : {}) }) }); return draft; },
     rename: (id, title) => api(`/api/drafts/${id}`, { method: 'PUT', body: JSON.stringify({ title }) }),
     async remove(id) {
       await api(`/api/drafts/${id}`, { method: 'DELETE' });

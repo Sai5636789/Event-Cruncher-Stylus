@@ -1,3 +1,4 @@
+const { courseExists, NO_COURSE } = require('./courseExists');
 const { assertDocumentLimits } = require('./archiveLimits');
 const { createBoundedUpload } = require('./boundedUpload');
 const { PDFParse } = require('pdf-parse');
@@ -15,13 +16,18 @@ function installCorpusInput(app, db, guard, normalizeSettings, complete, faces, 
     const ensure = () => ready || (ready = db.query(`CREATE TABLE IF NOT EXISTS ecs_corpus_files (
         id VARCHAR(64) PRIMARY KEY, name VARCHAR(255) NOT NULL, mime VARCHAR(128) NOT NULL,
         data MEDIUMBLOB NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB`).catch(error => { ready = null; throw error; }));
+    ) ENGINE=InnoDB`).then(async () => {
+        // Reference files belong to a course (assignment); NULL is the default library. Safe to repeat.
+        try { await db.query('ALTER TABLE ecs_corpus_files ADD COLUMN assignment_id VARCHAR(40) NULL'); } catch (error) { if (error.code !== 'ER_DUP_FIELDNAME') throw error; }
+    }).catch(error => { ready = null; throw error; }));
+    const COURSE = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+    const courseOf = req => { const v = req.get('X-ECS-Course'); return typeof v === 'string' && COURSE.test(v) ? v : null; };
     const upload = createBoundedUpload('corpus');
     const fail = (res, message) => res.status(500).json({ error: message });
     app.get(base + '/corpus', guard, async (req, res) => {
         try {
             await ensure();
-            const [rows] = await db.query('SELECT id, name, mime, OCTET_LENGTH(data) AS size FROM ecs_corpus_files ORDER BY created_at, id');
+            const [rows] = await db.execute('SELECT id, name, mime, OCTET_LENGTH(data) AS size FROM ecs_corpus_files WHERE assignment_id <=> ? ORDER BY created_at, id', [courseOf(req)]);
             res.json({ files: rows });
         } catch { fail(res, 'Could not load corpus files.'); }
     });
@@ -33,10 +39,11 @@ function installCorpusInput(app, db, guard, normalizeSettings, complete, faces, 
             if (!file || !TYPES[extension]) return res.status(400).json({ error: 'Use TXT, CSV, PDF, DOCX, PNG, JPEG, WebP, MP4, WebM, or MOV.' });
             try {
                 await ensure();
+                if (!(await courseExists(db, courseOf(req)))) return res.status(404).json(NO_COURSE);
                 assertDocumentLimits(file.buffer, file.originalname);
                 const id = randomUUID();
                 const name = file.originalname.replace(/[\r\n\\/]/g, '_').slice(0, 255);
-                await db.execute('INSERT INTO ecs_corpus_files (id, name, mime, data) VALUES (?, ?, ?, ?)', [id, name, TYPES[extension], file.buffer]);
+                await db.execute('INSERT INTO ecs_corpus_files (id, name, mime, data, assignment_id) VALUES (?, ?, ?, ?, ?)', [id, name, TYPES[extension], file.buffer, courseOf(req)]);
                 res.status(201).json({ file: { id, name, mime: TYPES[extension], size: file.size } });
             } catch (error) { if (error.status === 413) return res.status(413).json({ error: error.message }); fail(res, 'Could not store the corpus file.'); }
         });

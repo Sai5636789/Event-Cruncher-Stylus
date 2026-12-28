@@ -53,13 +53,17 @@ plain TCP with the default `caching_sha2_password`, which is another reason to u
 
 1. Require a valid university Shibboleth session for ECS, Recording Space, and all
    `/api/` routes. Both apps should use the same HTTPS origin and protected API.
-2. Strip all incoming `X-ECS-Shib-User`, `X-ECS-Shib-Session`, and `X-ECS-Proxy-Key` headers, including
-   duplicate/case variants. After authentication, overwrite them:
+2. Strip all incoming `X-ECS-Shib-User`, `X-ECS-Shib-Session`, `X-ECS-Shib-Auth-Instant`, and `X-ECS-Proxy-Key`
+   headers, including duplicate/case variants. After authentication, overwrite them:
    - `X-ECS-Shib-User`: the stable, unique, single-valued university subject from
      Shibboleth's verified server environment. Use the attribute confirmed by IT,
      not a display name or a value supplied by the browser. Preserve its case.
    - `X-ECS-Shib-Session`: the current verified SP session ID (Shibboleth's `Shib-Session-ID` server variable). It must change for a new login. This is required for durable logout revocation.
    - `X-ECS-Proxy-Key`: the server-only shared proxy secret.
+   - `X-ECS-Shib-Auth-Instant` (strongly recommended): Shibboleth's `Shib-Authentication-Instant`, the time the
+     person actually logged in at the university (ISO 8601). "Sign out everywhere" uses it to also refuse a silent
+     re-login with the old university login, including on a hostname ECS had not seen yet. Without it, sign out
+     everywhere ends only the sessions ECS has already seen.
 3. Never pass through a client's `REMOTE_USER`, username, or similar header as
    verified identity. Keep Shibboleth spoof checking enabled. The app rejects
    missing/incorrect proxy credentials and duplicate identity headers.
@@ -68,6 +72,63 @@ plain TCP with the default `caching_sha2_password`, which is another reason to u
    hop with a local/private authenticated channel; use TLS if it crosses hosts.
 5. Do not cache authenticated API responses or HTML that contains user data.
    Do not expose request-header dumps or log the proxy secret.
+6. Grammar Cruncher with the Recording Space is served at `/grammar/` on the same origin, by the
+   `ecs-gc` container behind the client's nginx. Protect `/grammar/` with the same Shibboleth session
+   (the proxy forwards everything to the client port, so one rule covers both). The client's nginx removes
+   the proxy key, the identity headers and cookies before `/grammar/`, and `ecs-gc` forwards nothing the
+   browser sent to the Grammar Cruncher API (`GC_API_URL`) except the request body and its content type.
+   The demo bundle in `apps/grammar-cruncher/demo` (mock backend and admin app, no sign-in) is never deployed.
+
+## Expired logins, several hostnames, and sign out everywhere
+
+**Do not redirect API calls to the login page.** Pages may require a session (and redirect to the university
+login), but `/api/` should use a *lazy* session: pass the headers when a session exists, pass none when it does
+not. ECS then answers `401 WORKSPACE_LOGIN_REQUIRED`, and ECS and the Recording Space show "Your login has
+expired" with a **Sign in again** button that opens the login in a new tab. Nothing on the page is lost:
+recordings that are not saved yet are kept in the browser (IndexedDB) and are saved automatically afterwards.
+(If the proxy does redirect API calls, the apps still notice, because ECS itself never redirects an API call,
+but a lazy `/api/` is cleaner.) An Apache `mod_shib` sketch, to adapt to the real proxy:
+
+```apache
+ProxyPreserveHost On                       # ECS chooses the root page by hostname
+<Location />
+  AuthType shibboleth
+  ShibRequestSetting requireSession 1
+  Require shib-session
+</Location>
+<Location /api/>
+  AuthType shibboleth
+  ShibRequestSetting requireSession 0      # lazy: no redirect for background calls
+  Require shibboleth
+</Location>
+RequestHeader unset X-ECS-Shib-User
+RequestHeader unset X-ECS-Shib-Session
+RequestHeader unset X-ECS-Shib-Auth-Instant
+RequestHeader unset X-ECS-Proxy-Key
+RequestHeader set X-ECS-Shib-User "%{eppn}e" "expr=-n %{ENV:eppn}"            # the attribute IT confirms
+RequestHeader set X-ECS-Shib-Session "%{Shib-Session-ID}e" "expr=-n %{ENV:Shib-Session-ID}"
+RequestHeader set X-ECS-Shib-Auth-Instant "%{Shib-Authentication-Instant}e" "expr=-n %{ENV:Shib-Authentication-Instant}"
+RequestHeader set X-ECS-Proxy-Key "<ECS_SHIB_PROXY_SECRET>"
+```
+
+**Several hostnames** (for example `language-tools.rc.ufl.edu`, `ecs.rc.ufl.edu`, `grammar-cruncher.rc.ufl.edu`):
+
+- Send each hostname to its port, as requested from UF IT: `ecs` → 3000, `grammar-cruncher` → 3001,
+  `language-tools` → 3003, with the original `Host` header. All three ports are the same client container and
+  every one serves the whole platform, including `/api/` and `/grammar/`, so no page ever calls another hostname.
+  Only the root page differs: 3000 opens ECS, 3001 Grammar Cruncher, 3003 the landing page (`ECS_HOST_ROOTS`
+  can choose it by hostname instead). List every origin in `ECS_ALLOWED_ORIGINS` (see `docker/vm/.env.example`).
+- Each hostname has its own Shibboleth session, so moving between them may pass through the university login
+  (usually without a password). Logging out on one hostname ends only that one; **Sign out everywhere** ends
+  every session of the account, on every hostname and device.
+- **Identity:** ECS identifies a person by the identity provider plus `X-ECS-Shib-User`. All hostnames must put
+  the **same** identifier there (for example UFID or eduPersonPrincipalName), not a pairwise or targeted ID,
+  which differs per registration and would make one student look like several people. Check what each
+  registration receives on `https://<hostname>/Shibboleth.sso/Session` after signing in.
+- Until that is confirmed, keep `ECS_HOME_ORIGIN` set (for example `https://language-tools.rc.ufl.edu`): pages
+  opened on the other hostnames move to the same path there, so all student work happens under one login and one
+  account whatever the identifiers are. `/api/` is not redirected. Once all hostnames are confirmed to receive the
+  same identifier, `ECS_HOME_ORIGIN` may be left empty.
 
 Official background:
 - https://shibboleth.atlassian.net/wiki/spaces/SP3/pages/2065335333/ApplicationIntegration
@@ -227,9 +288,10 @@ the Recording Space script and Speech Acts, and the Cycle 1 project linked to it
 - **Two tabs on the same draft** are allowed. Recording Space saves detect a newer save from
   another tab (HTTP 409, local copy retained). Worksheet answers are last-write-wins.
 - Instructor criteria and settings remain shared by everyone.
-- Recording Space (port 8080) shares the ECS API, sign-in and drafts. In development, sign in at ECS
-  first (the session cookie is shared across ports of `localhost`). In production both apps should
-  use one HTTPS origin behind the same Shibboleth proxy.
+- Recording Space shares the ECS API, sign-in and drafts. In development the ports match the request
+  to UF IT: ECS on 3000, Grammar Cruncher with the Recording Space on 3001, the landing page (the
+  sign-in) on 3003; the session cookie is shared across ports of `localhost`. In production Grammar
+  Cruncher is served under `/grammar/` on every hostname, behind the same Shibboleth proxy.
 
 Tables: `workspace_drafts` (owner, id, title, timestamps, `deleted_at`); content tables are
 keyed by `(workspace_id, context_id)` where `context_id` is the draft id.

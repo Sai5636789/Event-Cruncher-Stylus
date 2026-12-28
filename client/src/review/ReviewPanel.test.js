@@ -1,0 +1,77 @@
+import React from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import ReviewPanel from './ReviewPanel';
+import { workspaceFetch } from '../project/workspaceFetch';
+
+jest.mock('../project/workspaceFetch', () => ({ workspaceFetch: jest.fn() }));
+jest.mock('../spin/SpinTop', () => () => <div>spinning top</div>);
+jest.mock('./EntriesPanel', () => () => <div>entries panel</div>);
+jest.mock('./RequirementsChecklist', () => () => null);
+
+const reply = body => Promise.resolve({ ok: true, json: async () => body });
+const settings = { showMeter: true, partialAsMass: 0.5 };
+const item = (extra = {}) => ({ id: 'who:a', face: 'who', text: 'Name the people', verdict: 'wrong', effect: 'mass+knock', finding: 'Contradicts the text.', ...extra });
+const result = items => ({ assignment: { id: 'a1', name: 'Skit', rule: 'off', settings }, items, counts: { done: 0, partial: 0, missing: 0, wrong: 1, links: 0, mass: 1, knocks: 1 }, checkedAt: 'now' });
+afterEach(() => workspaceFetch.mockReset());
+
+function setup(handlers) {
+  workspaceFetch.mockImplementation((url, options) => {
+    if (handlers[url]) return handlers[url](options);
+    if (url === '/api/assignments') return reply({ assignments: [{ id: 'a1', name: 'Skit', rule: 'off' }] });
+    if (url === '/api/workspace/assignment') return reply({ assignment: { id: 'a1', name: 'Skit', rule: 'off', version: 1, settings } });
+    if (url === '/api/review/checks') return reply({ problems: [] });
+    throw new Error('unexpected ' + url);
+  });
+}
+
+test('findings that need attention are listed first and the student can overrule one, but only with a reason', async () => {
+  let sent;
+  setup({
+    '/api/engine2/result': () => reply({ result: result([item()]), stale: false }),
+    '/api/engine2/override': options => { sent = JSON.parse(options.body); return reply({ result: result([item({ verdict: 'done', engineVerdict: 'wrong', overridden: true, note: sent.note })]) }); },
+  });
+  render(<ReviewPanel />);
+  await screen.findByRole('region', { name: 'Needs attention' });
+  fireEvent.change(await screen.findByLabelText(/Your decision/), { target: { value: 'done' } });
+  const save = screen.getByRole('button', { name: 'Save decision' });
+  expect(save.disabled).toBe(true);                                         // no reason yet: nothing is sent
+  expect(sent).toBeUndefined();
+  fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'abc' } });
+  expect(screen.getByRole('button', { name: 'Save decision' }).disabled).toBe(true);   // too short
+  fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'The text names them this way.' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save decision' }));
+  await waitFor(() => expect(sent).toEqual({ itemId: 'who:a', verdict: 'done', note: 'The text names them this way.' }));
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Needs attention' })).toBeNull());   // now "done", nothing needs attention
+  expect(screen.getByLabelText(/Reason/).value).toBe('The text names them this way.');
+});
+
+test('link and image problems are shown, and the report can be downloaded', async () => {
+  setup({
+    '/api/engine2/result': () => reply({ result: result([item()]), stale: false }),
+    '/api/review/checks': () => reply({ problems: [{ face: 'who', kind: 'link', subject: 'http://x.org', problem: 'It uses http, not https.' }] }),
+  });
+  render(<ReviewPanel />);
+  await screen.findByRole('region', { name: 'Links and images' });
+  expect(screen.getByText(/It uses http, not https/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Download report' })).toBeTruthy();
+});
+
+test('Run Engine 2: nothing is called until the button is pressed, then the check runs and the top appears', async () => {
+  let checks = 0;
+  setup({
+    '/api/engine2/result': () => reply({ result: null, stale: false }),
+    '/api/engine2/check': () => { checks++; return reply({ result: result([item()]), stale: false }); },
+  });
+  const { rerender } = render(<ReviewPanel compact runKey={0} />);
+  await screen.findByText(/Press/);
+  expect(screen.queryByRole('button', { name: /Check/ })).toBeNull();      // no second button of its own
+  expect(screen.queryByLabelText(/Assignment/)).toBeNull();                 // no assignment chooser in the workspace
+  expect(checks).toBe(0);                                                   // never runs by itself
+  rerender(<ReviewPanel compact runKey={1} />);
+  await screen.findByText('spinning top');
+  expect(checks).toBe(1);
+  rerender(<ReviewPanel compact runKey={1} />);                             // a re-render alone does not call the API again
+  expect(checks).toBe(1);
+  rerender(<ReviewPanel compact runKey={2} />);
+  await waitFor(() => expect(checks).toBe(2));
+});

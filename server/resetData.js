@@ -12,6 +12,11 @@ const OWNED = [
     ['recording_tab_previews', 'workspace_id'],
     ['workspace_recording_drafts', 'workspace_id'],
     ['tdp_recordings', 'user_id'],                  // the student's recorded voice takes
+    ['draft_assignments', 'workspace_id'],         // which assignment each draft runs under
+    ['skit_script_state', 'workspace_id'],         // whether each draft's script is built and complete
+    ['ecs_entries', 'workspace_id'],               // the tagged entries of each Rule ON draft
+    ['engine2_overrides', 'workspace_id'],         // the student's own changes to Engine 2's findings
+    ['engine2_results', 'workspace_id'],            // the last worksheet check of each draft
     ['workspace_drafts', 'workspace_id'],
 ];
 const parse = value => typeof value === 'string' ? JSON.parse(value) : value;

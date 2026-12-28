@@ -38,7 +38,10 @@ services:
       context: ./client
       dockerfile: Dockerfile
     ports:
+      # Ports as in the request to UF IT: 3000 is ECS, 3003 the landing page (the same app; on 3000 the root page
+      # opens ECS). Grammar Cruncher is on 3001 (gc-overlay/build-gc.sh).
       - "127.0.0.1:${CLIENT_PORT:-3000}:${CLIENT_PORT:-3000}"
+      - "127.0.0.1:${LANDING_PORT:-3003}:${CLIENT_PORT:-3000}"
     environment:
       HOST: 0.0.0.0
       PORT: "${CLIENT_PORT:-3000}"
@@ -62,6 +65,9 @@ services:
       context: ./tts
     environment:
       TTS_LANGUAGE: de
+      TTS_EXAGGERATION: "0.25"
+      TTS_CFG_WEIGHT: "0.2"
+      TTS_TEMPERATURE: "0.05"
     volumes:
       - ecs-tts-models:/models
     networks:

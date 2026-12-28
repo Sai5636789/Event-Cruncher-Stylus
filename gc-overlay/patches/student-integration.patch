@@ -87,7 +87,7 @@ index 821de19..77762fd 100644
            </div>
          )}
 diff --git a/apps/student/src/index.js b/apps/student/src/index.js
-index cb1ea1e..0709b09 100644
+index cb1ea1e..0bcc77b 100644
 --- a/apps/student/src/index.js
 +++ b/apps/student/src/index.js
 @@ -1,6 +1,7 @@
@@ -98,6 +98,15 @@ index cb1ea1e..0709b09 100644
  import { Provider } from "react-redux";
  //import configureStore from "./utils/configureStore";
  import store from "./store";
+@@ -46,7 +47,7 @@ class Index extends Component {
+   render() {
+     if (!this.state.isValidBrowser) {
+       return (
+-        <Router>
++        <Router basename={process.env.PUBLIC_URL}>
+           <Switch>
+             <Route component={this.NotSupportedWrapper} />
+           </Switch>
 @@ -60,7 +61,7 @@ class Index extends Component {
  
  ReactDOM.render(
@@ -188,6 +197,19 @@ index 4c90be1..e5d9791 100644
          {/* ── Three-column layout ──────────────────────────────────────── */}
          <div className="cs__layout">
            {/* Left: Word Info Panel */}
+diff --git a/apps/student/src/routes/index.js b/apps/student/src/routes/index.js
+index 9569aef..b8e4e87 100644
+--- a/apps/student/src/routes/index.js
++++ b/apps/student/src/routes/index.js
+@@ -13,7 +13,7 @@ import SelectCourse from "../pages/SelectCourse";
+ import NotFound from "../pages/NotFound";
+ 
+ const Index = () => (
+-  <Router>
++  <Router basename={process.env.PUBLIC_URL}>
+     <Switch>
+       <RouteContainer
+         exact
 diff --git a/apps/student/src/styles/pages/constructSentence.scss b/apps/student/src/styles/pages/constructSentence.scss
 index 6e86251..55e3ca8 100644
 --- a/apps/student/src/styles/pages/constructSentence.scss

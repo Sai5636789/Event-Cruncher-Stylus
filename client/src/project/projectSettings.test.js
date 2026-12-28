@@ -5,6 +5,12 @@ import { MemoryRouter } from 'react-router-dom';
 import UnderTheHood from './UnderTheHood';
 import WorksheetGuidance from './WorksheetGuidance';
 
+// The cards start collapsed (HoodCard.test.js covers that); these tests work on the content, so it is shown open.
+jest.mock('./HoodCard', () => {
+  const React = require('react');
+  return function OpenCard({ title, startOpen, children, ...rest }) { return React.createElement('section', rest, children); };
+});
+
 const what = 'They cook Lammragout together and share it for dinner.';
 const where = 'In the small kitchen of Fatima’s new apartment.';
 const empty = () => ({ who: [], what: [], where: [], when: [], how: [], why: [] });
@@ -22,6 +28,8 @@ test('opens directly, preserves category drafts, and reloads the saved criteria'
   let settings = { criteria: empty(), sourceMaterial: '', vocabulary: [], adminInstructions: '' };
   global.fetch = jest.fn((url, options) => {
     if (url === '/api/admin/project-settings/corpus') return response({ files: [] });
+    if (url === '/api/admin/assignments') return response({ assignments: [] });
+    if (url === '/api/admin/corpus-map') return response({ questions: [], answers: {} });
     expect(url).toBe('/api/admin/project-settings');
     expect(options.headers?.Authorization).toBeUndefined();
     if (options.method === 'PUT') settings = JSON.parse(options.body).settings;
@@ -56,6 +64,8 @@ test('an unfinished entry does not prevent saving criteria in all six categories
   let saved;
   global.fetch = jest.fn((url, options) => {
     if (url === '/api/admin/project-settings/corpus') return response({ files: [] });
+    if (url === '/api/admin/assignments') return response({ assignments: [] });
+    if (url === '/api/admin/corpus-map') return response({ questions: [], answers: {} });
     if (options.method === 'PUT') saved = JSON.parse(options.body).settings;
     return response({ project: { name: 'ECS Workspace' }, settings: saved || {
       criteria: empty(), sourceMaterial: '', vocabulary: [], adminInstructions: '',
@@ -87,7 +97,9 @@ test('saved preview shows all visible categories in 5W1H order', async () => {
     criteria[face] = [{ id: face, text: face + ' guidance', visible: true }];
   }
   criteria.what.push({ id: 'hidden', text: 'Private instruction', visible: false });
-  global.fetch = jest.fn(url => url === '/api/admin/project-settings/corpus' ? response({ files: [] }) : url === '/api/project-guidance'
+  global.fetch = jest.fn(url => url === '/api/admin/project-settings/corpus' ? response({ files: [] })
+    : url === '/api/admin/assignments' ? response({ assignments: [] })
+    : url === '/api/admin/corpus-map' ? response({ questions: [], answers: {} }) : url === '/api/project-guidance'
     ? response({ criteria: Object.fromEntries(Object.entries(criteria).map(([face, entries]) => [
       face, entries.filter(entry => entry.visible).map(({ id, text }) => ({ id, text })),
     ])) })

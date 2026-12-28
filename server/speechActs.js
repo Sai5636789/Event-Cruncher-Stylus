@@ -149,7 +149,9 @@ function installSpeechActs(app, db, workspaceAuth, speak = require('./cycle1Prov
     // Lines are generated ahead of time by a background queue (one at a time, the model is slow on a CPU) and kept
     // on disk, so pressing play is instant and the audio survives restarts. Identical text is generated once for everyone.
     const cacheDir = path.resolve(options.cacheDir || process.env.ECS_SPEECH_CACHE || path.join(process.env.ECS_CYCLE1_STORAGE || path.join(__dirname, 'data/cycle1'), 'speech-cache'));
-    const keyOf = text => createHash('sha256').update(text).digest('hex');
+    // The voice settings are part of the key, so audio made with other settings is not replayed.
+    const voice = require('./cycle1Providers').ttsConfig().settings;
+    const keyOf = text => createHash('sha256').update(voice + '\u0000' + text).digest('hex');
     const normalize = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
     const memory = new Map();          // key -> wav, small LRU in front of the disk
     const jobs = new Map();            // key -> { text, promise, started } for lines waiting or being generated

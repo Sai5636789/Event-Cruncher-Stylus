@@ -23,32 +23,79 @@ const cache = dirty => {
 };
 export function getWorkspaceSession() { return session; }
 export function subscribeWorkspace(listener) { listeners.add(listener); return () => listeners.delete(listener); }
+
+// An expired university login is not a sign-out: the page stays open with its work, and nothing is deleted.
+// It shows up in two ways: ECS answers "login required" (the proxy lets /api/ through without a session), or the
+// proxy redirects the call to the university login page. ECS itself never redirects an API call, so a redirect
+// here always means the login expired.
+export const LOGIN_RESTORED_EVENT = 'tdp-login-restored';
+const LOGIN_PROBE_MS = 10000;
+let probeTimer = null;
+export function loginExpiredError() {
+  const error = new Error('Your login has expired. Sign in again; your recordings are kept on this computer.');
+  error.code = 'LOGIN_EXPIRED';
+  return error;
+}
+function markLoginExpired() {
+  if (session.locked || session.signedOut) return;
+  if (!session.loginExpired) { session = { ...session, loginExpired: true, checking: false }; emit(); }
+  if (!probeTimer) probeTimer = setInterval(() => { probeLogin(); }, LOGIN_PROBE_MS);
+}
+const headersFor = extra => ({
+  ...extra, ...(getRecordingContext() ? { 'X-ECS-Recording-Context': getRecordingContext() } : {}), ...(session.userId ? { 'X-ECS-Workspace-User': String(session.userId) } : {}),
+});
+// After "Sign in again" (or on focus): has the same person signed in again? A different person locks the page.
+export async function probeLogin() {
+  if (!session.loginExpired || session.locked) return false;
+  let response;
+  try {
+    response = await fetch(`${ECS_API_BASE}/api/workspace/session`, { credentials: 'include', redirect: 'manual', headers: headersFor({}) });
+  } catch (_) { return false; }
+  if (response.type === 'opaqueredirect') return false;
+  const body = await response.json().catch(() => ({}));
+  if (response.ok) {
+    if (body.userId !== session.userId) { lockWorkspace(); return false; }
+    clearInterval(probeTimer); probeTimer = null;
+    session = { ...session, loginExpired: false, checking: false, error: '' }; emit();
+    window.dispatchEvent(new CustomEvent(LOGIN_RESTORED_EVENT));
+    if (session.data && !session.conflict && version !== persistedVersion) flushWorkspace();
+    return true;
+  }
+  if ((response.status === 401 && body.code !== 'WORKSPACE_LOGIN_REQUIRED') || response.status === 409) lockWorkspace();
+  return false;
+}
+if (typeof window !== 'undefined') window.addEventListener('focus', () => { probeLogin(); });
+
 export async function workspaceFetch(url, options = {}) {
   if (session.locked) throw new Error('Your account changed or you signed out. Reload to open your workspace.');
-  const response = await fetch(url, { ...options, credentials: 'include', headers: {
-    ...options.headers, ...(getRecordingContext() ? { 'X-ECS-Recording-Context': getRecordingContext() } : {}), ...(session.userId ? { 'X-ECS-Workspace-User': String(session.userId) } : {}),
-  } });
+  const response = await fetch(url, { ...options, credentials: 'include', redirect: 'manual', headers: headersFor(options.headers) });
   if (session.locked) throw new Error('Your account changed or you signed out. Reload to open your workspace.');
+  if (response.type === 'opaqueredirect') { markLoginExpired(); throw loginExpiredError(); }
   if ([401, 409].includes(response.status)) {
     const result = await response.clone().json().catch(() => ({}));
-    if (response.status === 401 || result.code === 'WORKSPACE_IDENTITY_CHANGED') lockWorkspace();
+    if (response.status === 401 && result.code === 'WORKSPACE_LOGIN_REQUIRED') markLoginExpired();
+    else if (response.status === 401 || result.code === 'WORKSPACE_IDENTITY_CHANGED') lockWorkspace();
   }
   return response;
 }
 function lockWorkspace() {
   clearTimeout(timer);
+  clearInterval(probeTimer); probeTimer = null;
   clearPrivateWorkspaceStorage();
-  session = { ...session, data: null, locked: true, checking: false, conflict: false,
+  session = { ...session, data: null, locked: true, checking: false, conflict: false, loginExpired: false,
     error: 'Your account changed or you signed out. Reload to open your workspace.' };
   emit();
 }
 export function concealWorkspace() {
-  if (session.userId && !session.locked) { session = { ...session, checking: true }; emit(); }
+  // While the login is expired the identity cannot be re-checked, so the page is not hidden (it has the same person's work).
+  if (session.userId && !session.locked && !session.loginExpired) { session = { ...session, checking: true }; emit(); }
 }
 export async function verifyWorkspaceIdentity() {
   if (session.locked || !session.userId) return;
+  if (session.loginExpired) { probeLogin(); return; }
   try {
     const response = await workspaceFetch(`${ECS_API_BASE}/api/workspace/session`);
+    if (session.loginExpired) return;
     if (!response.ok || (await response.json()).userId !== session.userId) { lockWorkspace(); return; }
     if (cycleProject && cycleVersion !== null) {
       const current = await workspaceFetch(`${ECS_API_BASE}/api/cycle1/projects/${cycleProject}`);
@@ -69,7 +116,7 @@ export async function verifyWorkspaceIdentity() {
       }
     }
     session = { ...session, checking: false }; emit();
-  } catch { if (!session.locked) { session = { ...session, checking: true }; emit(); } }
+  } catch { if (!session.locked && !session.loginExpired) { session = { ...session, checking: true }; emit(); } }
 }
 export function openWorkspace() {
   if (session.signedOut || readLogoutState()) return Promise.reject(new Error('This browser has signed out.'));
@@ -187,9 +234,12 @@ subscribeWorkspaceLogout(message => {
   emit();
 });
 let logoutRequest;
-export function logoutWorkspace() {
+// { everywhere: true } also ends this account's sessions on every other device and hostname (shared computers).
+export function logoutWorkspace(options) {
   if (logoutRequest) return logoutRequest;
-  const current = { userId: session.userId, authMode: session.authMode, logoutUrl: session.logoutUrl };
+  const everywhere = !!(options && options.everywhere === true);
+  clearInterval(probeTimer); probeTimer = null;
+  const current = { userId: session.userId, authMode: session.authMode, logoutUrl: session.logoutUrl, everywhere };
   // Start saving the current draft, then hide work immediately in every matching tab.
   const saving = flushWorkspace();
   announceWorkspaceLogout({ ...current, pending: true, logoutFailed: false, error: '' });
@@ -197,7 +247,7 @@ export function logoutWorkspace() {
     let deadline;
     try { await Promise.race([saving, new Promise(resolve => { deadline = setTimeout(resolve, 3000); })]); }
     finally { clearTimeout(deadline); }
-    const result = await requestWorkspaceLogout(`${ECS_API_BASE}/api/workspace/logout`, current.userId);
+    const result = await requestWorkspaceLogout(`${ECS_API_BASE}/api/workspace/logout`, current.userId, everywhere);
     announceWorkspaceLogout({ ...current, pending: false, logoutFailed: false, error: '' });
     if (current.authMode === 'shibboleth') window.location.assign(safeLogoutPath(result.logoutUrl || current.logoutUrl));
   })().catch(error => {

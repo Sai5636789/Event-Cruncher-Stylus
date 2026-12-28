@@ -1004,3 +1004,7 @@ html, body {
   .ecs-workflow-tools { right: 10px; bottom: 48px; gap: 1px; padding: 5px; overflow-x: auto; }
   .ecs-workflow-tools > button { flex-basis: 40px; width: 40px !important; }
 }
+
+/* The student's balance, under the top of the object: it sets how much the object nods. */
+.cosmos-balance { position: absolute; left: 0; top: 64px; width: 50%; margin: 0; padding: 0 24px; box-sizing: border-box; text-align: center; font-size: 14px; color: #485e69; pointer-events: none; z-index: 2; }
+.cosmos-balance-nod { color: #a0522d; }

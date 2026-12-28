@@ -1,3 +1,4 @@
+import { courseHeaders } from './courseScope';
 import React, { useEffect, useState } from 'react';
 import CorpusPreview from './CorpusPreview';
 const endpoint = '/api/admin/project-settings/corpus';
@@ -12,7 +13,7 @@ export default function CorpusFiles({ disabled, selected, onSelect, onError }) {
   useEffect(() => {
     const controller = new AbortController();
     setLoadError('');
-    fetch(endpoint, { signal: controller.signal }).then(async response => {
+    fetch(endpoint, { signal: controller.signal, headers: courseHeaders() }).then(async response => {
       if (!response.ok) throw new Error('Could not load corpus files.');
       const data = await response.json();
       if (!controller.signal.aborted) setFiles(data.files || []);
@@ -29,7 +30,7 @@ export default function CorpusFiles({ disabled, selected, onSelect, onError }) {
       if (file.size > 10 * 1024 * 1024) throw new Error('Choose a file no larger than 10 MB.');
       const body = new FormData();
       body.append('file', file);
-      const response = await fetch(endpoint, { method: 'POST', body });
+      const response = await fetch(endpoint, { method: 'POST', body, headers: courseHeaders() });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not upload the file.');
       setFiles(current => [...current, data.file]);

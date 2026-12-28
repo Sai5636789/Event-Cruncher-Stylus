@@ -1,3 +1,4 @@
+import { takeVault } from './takeVault';
 // Only application-owned private storage is removed; preferences and other apps stay intact.
 const SIGNED_OUT_KEY = 'ecs_workspace_signed_out';
 const LOGOUT_EVENT = 'ecs-workspace-logout';
@@ -14,6 +15,8 @@ export function clearPrivateWorkspaceStorage() {
       }
     } catch (_) { /* Server revocation still protects requests if storage is unavailable. */ }
   }
+  // Unsaved takes kept on this computer go too (logout confirms first when there are any).
+  takeVault.clear().catch(() => {});
 }
 export function announceWorkspaceLogout(state) {
   clearPrivateWorkspaceStorage();
@@ -38,14 +41,14 @@ export function reopenWorkspace() {
 export function safeLogoutPath(value) {
   return typeof value === 'string' && /^\/(?!\/)[a-zA-Z0-9/._-]+$/.test(value) && !value.split('/').includes('..') ? value : '/Shibboleth.sso/Logout';
 }
-export async function requestWorkspaceLogout(url, userId) {
+export async function requestWorkspaceLogout(url, userId, everywhere = false) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15000);
   try {
     const response = await window.fetch(url, {
       method: 'POST', credentials: 'include', signal: controller.signal, headers: {
         'Content-Type': 'application/json', 'X-ECS-Workspace-User': String(userId),
-      }, body: '{}',
+      }, body: JSON.stringify(everywhere ? { everywhere: true } : {}),
     });
     const result = await response.json().catch(() => ({}));
     if ((!response.ok || !result.loggedOut) && response.status !== 401) throw new Error(result.error || 'Could not end the server session. Retry logout.');

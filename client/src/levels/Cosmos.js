@@ -5,6 +5,8 @@ import SavedScript from '../speechActs/SavedScript';
 import WorksheetEditor from '../project/WorksheetEditor';
 import WorksheetGuidance from '../project/WorksheetGuidance';
 import { requestedFace, faceSearch } from './faceUrl';
+import { loadStudentBalance, untrueFromBalance, balanceText } from '../spin/studentBalance';
+import { FACE_NORMALS, VIEW, afterTip, orientation, pitchFromDrag, springBack, squareFace, tilt, tips, camera as topCamera } from '../spin/topView';
 import React, { useEffect, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 import JSZip from "jszip";
@@ -348,14 +350,18 @@ function makeFaceTex(label, selected, isMirror) {
 const R = 2.6;
 const S = R / 3;
 
+// Who? on top and What? at the bottom: the upright axis is the core binary (Will Hasty's mock-up, Dec 2026).
+// The side faces come in opposite pairs, Where?/When? and How?/Why?, as in spin/topView.js FACE_NORMALS.
 const FACE_XFORMS = [
-  { pos: [S, 0, 0],  rotY:  Math.PI / 2 },  // +X  WHO
-  { pos: [-S, 0, 0], rotY: -Math.PI / 2 },  // -X  WHAT
-  { pos: [0, S, 0],  rotX: -Math.PI / 2 },  // +Y  WHEN
-  { pos: [0, -S, 0], rotX:  Math.PI / 2 },  // -Y  WHERE
-  { pos: [0, 0, S],  rotY:  0 },             // +Z  WHY
-  { pos: [0, 0, -S], rotY:  Math.PI },       // -Z  HOW
+  { pos: [0, S, 0],  rotX: -Math.PI / 2 },  // +Y  WHO (top)
+  { pos: [0, -S, 0], rotX:  Math.PI / 2 },  // -Y  WHAT (bottom)
+  { pos: [-S, 0, 0], rotY: -Math.PI / 2 },  // -X  WHEN
+  { pos: [S, 0, 0],  rotY:  Math.PI / 2 },  // +X  WHERE
+  { pos: [0, 0, -S], rotY:  Math.PI },       // -Z  WHY
+  { pos: [0, 0, S],  rotY:  0 },             // +Z  HOW
 ];
+// The invisible box used to find which face was clicked numbers its sides +X, -X, +Y, -Y, +Z, -Z.
+const BOX_SIDE_TO_FACE = [3, 2, 0, 1, 5, 4];
 
 // ─── COMPONENT ────────────────────────────────────────────────────────────────
 const Cosmos = () => {
@@ -363,6 +369,28 @@ const Cosmos = () => {
   const { t } = useTranslation();
 
   const containerRef = useRef(null);
+  // The student's balance for this draft sets how much the object nods (spin/studentBalance.js).
+  const untrueRef = useRef(0);
+  const balanceRefreshRef = useRef(() => {});
+  const [studentBalance, setStudentBalance] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const get = async path => {
+      const response = await fetch(`${API_BASE_URL}${path}`);
+      if (!response.ok) throw new Error('balance unavailable');
+      return response.json();
+    };
+    const refresh = () => loadStudentBalance(get)
+      .then(state => { if (!alive) return; untrueRef.current = untrueFromBalance(state); setStudentBalance(state); })
+      .catch(() => {});   // keep what is shown; the next refresh tries again
+    balanceRefreshRef.current = refresh;
+    refresh();
+    const onFocus = () => { if (document.visibilityState !== 'hidden') refresh(); };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    const timer = window.setInterval(refresh, 45000);   // picks up a worksheet check or new tags made in the panels
+    return () => { alive = false; window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus); window.clearInterval(timer); };
+  }, []);
 
   // Hacker text (matches CubicLevel pattern)
   const [hackText, setHackText] = useState("");
@@ -405,7 +433,7 @@ const Cosmos = () => {
   const pendingAnswersRef = useRef({});
   const [requiredFaces, setRequiredFaces] = useState([]);
   useEffect(() => {
-    fetch('/api/project-guidance').then(r => r.ok ? r.json() : null).then(d => { if (d && Array.isArray(d.requiredFaces)) setRequiredFaces(d.requiredFaces); }).catch(() => {});
+    fetch('/api/workspace/guidance').then(r => r.ok ? r.json() : null).then(d => { if (d && Array.isArray(d.requiredFaces)) setRequiredFaces(d.requiredFaces); }).catch(() => {});
   }, []);
   const [cycle1Busy, setCycle1Busy] = useState(false);
   const [cycle1Draft, setCycle1Draft] = useState({ hasDraft: false, missingAudio: 0, running: false });
@@ -818,7 +846,11 @@ const Cosmos = () => {
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(40, PW / PH, 0.1, 100);
-    camera.position.set(0, 0, 10);
+    // Looking down a little, so Who? can be seen on top.
+    const elevation = VIEW.elevation * Math.PI / 180;
+    let cameraDistance = 11;   // a little further than before, so the octahedron's side corners stay in view
+    const placeCamera = () => { camera.position.set(0, cameraDistance * Math.sin(elevation), cameraDistance * Math.cos(elevation)); camera.lookAt(0, 0, 0); };
+    placeCamera();
 
     scene.add(new THREE.AmbientLight(0xffffff, 0.55));
     const keyLight = new THREE.DirectionalLight(0xffeedd, 1.1);
@@ -922,80 +954,72 @@ const Cosmos = () => {
     frontMeshes.forEach((m) => group.add(m));
     group.add(proxyCube, cubeWire, octWire);
     scene.add(group);
-    group.rotation.x = 0.35;
-    group.rotation.y = 0.5;
     groupRef.current = group;
 
-    // ── Face reorientation animation ─────────────────────────────────────────
-    // Target group rotations so each face's normal points toward the camera (+Z)
-    const FACE_TARGET_ROTS = [
-      { x: 0,              y: -Math.PI / 2 }, // Face 0: +X  WHO
-      { x: 0,              y:  Math.PI / 2 }, // Face 1: -X  WHAT
-      { x:  Math.PI / 2,   y: 0 },            // Face 2: +Y  WHEN
-      { x: -Math.PI / 2,   y: 0 },            // Face 3: -Y  WHERE
-      { x: 0,              y: 0 },             // Face 4: +Z  WHY
-      { x: 0,              y: Math.PI },       // Face 5: -Z  HOW
-    ];
-
-    // Normalize angle to [-PI, PI] for shortest-path lerp
-    const normalizeAngle = (a) => {
-      const TWO_PI = 2 * Math.PI;
-      return a - TWO_PI * Math.floor((a + Math.PI) / TWO_PI);
+    // ── Who? on top: how the object moves (spin/topView.js) ─────────────────
+    //   lean      always: the axis is tilted and circles slowly
+    //   sideways  drag left/right turns freely among the side faces
+    //   vertical  drag up/down resists and springs back; pushed far enough it tips over and Who?/What? swap
+    //   open      click a face, or hold a face square to you, still, for about a second
+    const reducedMotion = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const view = topCamera();
+    const top = { yaw: 30, pitch: 0, pitchVelocity: 0, yawVelocity: 0, flipped: false, tipping: 0, t: 0, hold: 0, untrue: 0 };
+    let targetYaw = null, targetPitch = 0;
+    const rotationMatrix = new THREE.Matrix4();
+    const degrees = r => r * 180 / Math.PI;
+    // Where the object has to turn so a face is square to the viewer. Who? and What? come round only by the vertical turn.
+    const faceTarget = idx => {
+      const n = FACE_NORMALS[faceKeys[idx]], up = top.flipped ? [n[0], -n[1], -n[2]] : n;
+      // Who?/What?: tip it towards you, turned so the label reads upright (yaw 0, the nearest way round).
+      if (up[1] !== 0) return { yaw: 360 * Math.round(top.yaw / 360), pitch: up[1] > 0 ? 90 - VIEW.elevation : -(90 + VIEW.elevation) };
+      let yaw = degrees(Math.atan2(-up[0], up[2]));
+      yaw += 360 * Math.round((top.yaw - yaw) / 360);   // the shortest way round
+      return { yaw, pitch: 0 };
     };
+    cancelFaceAnimRef.current = () => { targetYaw = null; targetPitch = 0; };
 
-    let faceTargetRot = null;
-    let isAnimatingToFace = false;
-    cancelFaceAnimRef.current = () => { isAnimatingToFace = false; faceTargetRot = null; };
-
-    // ── Drag to rotate ──────────────────────────────────────────────────────
+    // ── Drag to turn ────────────────────────────────────────────────────────
     let dragging = false;
     let moved = false;
-    let px = 0, py = 0;
-
-    const onMouseDown = (e) => {
-      dragging = true;
+    let opened = false;
+    let start = null, lastMove = 0, lastX = 0, lastT = 0, flick = 0;
+    // The drag distance that gives the current vertical turn, so a new grab continues from where the object is.
+    const dragForPitch = pitch => { const share = Math.min(0.999, Math.abs(pitch) / VIEW.maxPitch); return Math.sign(pitch) * -VIEW.pitchScale * Math.log(1 - share); };
+    const beginDrag = (x, y) => {
+      dragging = true; moved = false; opened = false;
       autoSpinRef.current = false;
-      isAnimatingToFace = false;
-      faceTargetRot = null;
-      moved = false;
-      px = e.clientX;
-      py = e.clientY;
+      targetYaw = null; targetPitch = 0; top.yawVelocity = 0;
+      start = { x, y, yaw: top.yaw, dy: dragForPitch(top.pitch) };
+      lastMove = lastT = performance.now(); lastX = x; flick = 0;
     };
-    const onMouseUp = () => { dragging = false; };
-    const onMouseMove = (e) => {
+    const moveDrag = (x, y) => {
+      if (!dragging || top.tipping) return;
+      const dx = x - start.x, dy = y - start.y, now = performance.now();
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) { moved = true; lastMove = now; }
+      top.yaw = start.yaw + dx * VIEW.yawPerPixel;
+      top.pitch = pitchFromDrag(start.dy + dy);
+      flick = (x - lastX) * VIEW.yawPerPixel / Math.max(0.008, (now - lastT) / 1000);
+      lastX = x; lastT = now;
+      if (tips(top.pitch)) { top.tipping = Math.sign(top.pitch); dragging = false; }
+    };
+    const endDrag = () => {
       if (!dragging) return;
-      const dx = e.clientX - px, dy = e.clientY - py;
-      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
-      group.rotation.y += dx * 0.007;
-      group.rotation.x += dy * 0.007;
-      px = e.clientX;
-      py = e.clientY;
+      dragging = false;
+      if (performance.now() - lastT < 80) top.yawVelocity = Math.max(-400, Math.min(400, flick));
     };
-    const onTouchStart = (e) => {
-      dragging = true;
-      autoSpinRef.current = false;
-      isAnimatingToFace = false;
-      faceTargetRot = null;
-      moved = false;
-      px = e.touches[0].clientX;
-      py = e.touches[0].clientY;
-    };
-    const onTouchEnd = () => { dragging = false; };
-    const onTouchMove = (e) => {
-      if (!dragging) return;
-      const dx = e.touches[0].clientX - px, dy = e.touches[0].clientY - py;
-      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
-      group.rotation.y += dx * 0.007;
-      group.rotation.x += dy * 0.007;
-      px = e.touches[0].clientX;
-      py = e.touches[0].clientY;
-    };
+    const onMouseDown = (e) => beginDrag(e.clientX, e.clientY);
+    const onMouseUp = () => endDrag();
+    const onMouseMove = (e) => moveDrag(e.clientX, e.clientY);
+    const onTouchStart = (e) => { if (e.touches.length === 1) beginDrag(e.touches[0].clientX, e.touches[0].clientY); else endDrag(); };
+    const onTouchEnd = () => endDrag();
+    const onTouchMove = (e) => { if (e.touches.length === 1) moveDrag(e.touches[0].clientX, e.touches[0].clientY); };
 
     // ── Scroll / pinch to zoom ───────────────────────────────────────────────
     const MIN_Z = 4, MAX_Z = 20;
     const onWheel = (e) => {
       e.preventDefault();
-      camera.position.z = Math.max(MIN_Z, Math.min(MAX_Z, camera.position.z + e.deltaY * 0.01));
+      cameraDistance = Math.max(MIN_Z, Math.min(MAX_Z, cameraDistance + e.deltaY * 0.01));
+      placeCamera();
     };
 
     let pinchDist0 = null;
@@ -1004,12 +1028,13 @@ const Cosmos = () => {
       Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
 
     const onPinchStart = (e) => {
-      if (e.touches.length === 2) { pinchDist0 = getPinchDist(e); camZ0 = camera.position.z; }
+      if (e.touches.length === 2) { pinchDist0 = getPinchDist(e); camZ0 = cameraDistance; }
     };
     const onPinchMove = (e) => {
       if (e.touches.length === 2 && pinchDist0 !== null) {
         const scale = pinchDist0 / getPinchDist(e);
-        camera.position.z = Math.max(MIN_Z, Math.min(MAX_Z, camZ0 * scale));
+        cameraDistance = Math.max(MIN_Z, Math.min(MAX_Z, camZ0 * scale));
+        placeCamera();
       }
     };
     const onPinchEnd = () => { pinchDist0 = null; camZ0 = null; };
@@ -1038,7 +1063,7 @@ const Cosmos = () => {
       ray.setFromCamera(mpos, camera);
       const hits = ray.intersectObject(proxyCube);
       if (hits.length) {
-        const faceIndex = Math.floor(hits[0].faceIndex / 2);
+        const faceIndex = BOX_SIDE_TO_FACE[Math.floor(hits[0].faceIndex / 2)];
         selectFace(faceIndex);
       }
     };
@@ -1051,11 +1076,9 @@ const Cosmos = () => {
       autoSpinRef.current = false;
       interactionLogRef.current.push({ timestamp: new Date(), type: 'face_selected', face: faceKeys[idx] });
 
-      // Normalize current rotation so the lerp takes the shortest path
-      group.rotation.x = normalizeAngle(group.rotation.x);
-      group.rotation.y = normalizeAngle(group.rotation.y);
-      faceTargetRot = { ...FACE_TARGET_ROTS[idx] };
-      isAnimatingToFace = true;
+      // Turn the face square to the viewer: side faces by the sideways turn, Who?/What? by the vertical one.
+      const target = faceTarget(idx);
+      targetYaw = target.yaw; targetPitch = target.pitch;
 
       frontMeshes.forEach((m, i) => {
         const sel = i === idx;
@@ -1095,23 +1118,36 @@ const Cosmos = () => {
 
     // ── Render loop ─────────────────────────────────────────────────────────
     let rafId;
+    let last = performance.now();
     const animate = () => {
       rafId = requestAnimationFrame(animate);
-      if (autoSpinRef.current) {
-        group.rotation.y += 0.004;
-        group.rotation.x += 0.0007;
-      } else if (isAnimatingToFace && faceTargetRot) {
-        const dx = faceTargetRot.x - group.rotation.x;
-        const dy = faceTargetRot.y - group.rotation.y;
-        group.rotation.x += dx * 0.1;
-        group.rotation.y += dy * 0.1;
-        if (Math.abs(dx) < 0.001 && Math.abs(dy) < 0.001) {
-          group.rotation.x = faceTargetRot.x;
-          group.rotation.y = faceTargetRot.y;
-          isAnimatingToFace = false;
-          faceTargetRot = null;
+      const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      top.t += dt;
+      if (top.tipping) {
+        // Tipping over: the vertical turn runs on to half a turn; then Who? and What? have swapped.
+        top.pitch += top.tipping * 260 * dt;
+        if (Math.abs(top.pitch) >= 180) Object.assign(top, afterTip(top), { pitch: 0, pitchVelocity: 0, tipping: 0 });
+      } else if (!dragging) {
+        // The vertical turn springs back (or settles on a selected Who?/What?); the sideways turn coasts or turns to a face.
+        const back = springBack(top.pitch - targetPitch, top.pitchVelocity, dt);
+        top.pitch = back.pitch + targetPitch; top.pitchVelocity = back.velocity;
+        if (targetYaw !== null) top.yaw += (targetYaw - top.yaw) * Math.min(1, dt * 6);
+        else {
+          top.yaw += top.yawVelocity * dt;
+          top.yawVelocity *= Math.exp(-2.2 * dt);
+          if (autoSpinRef.current && !reducedMotion) top.yaw += VIEW.idleSpin * dt;
         }
       }
+      // The nod follows the student's balance, easing in and out over about a second.
+      top.untrue += (untrueRef.current - top.untrue) * Math.min(1, dt);
+      const M = orientation(top, tilt(top.t, top.untrue, { still: reducedMotion }).matrix);
+      rotationMatrix.set(M[0], M[1], M[2], 0, M[3], M[4], M[5], 0, M[6], M[7], M[8], 0, 0, 0, 0, 1);
+      group.quaternion.setFromRotationMatrix(rotationMatrix);
+      // Holding a face square to you, still, for about a second opens its worksheet.
+      const square = dragging && now - lastMove > 120 ? squareFace(M, view) : null;
+      top.hold = square && !opened ? top.hold + dt : 0;
+      if (top.hold >= VIEW.holdSeconds) { opened = true; top.hold = 0; dragging = false; moved = true; selectFace(faceKeys.indexOf(square)); }
       renderer.render(scene, camera);
     };
     animate();
@@ -1274,6 +1310,7 @@ const Cosmos = () => {
     }
 
     fetchSavedData(userId);
+    balanceRefreshRef.current();
     setInputText("");
     setValidationResult(null);
     setValidationError("");
@@ -2093,6 +2130,7 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
         onMouseDown={handleContainerMouseDown}
         onClick={handleContainerClick}
       />
+      {studentBalance && <p className={`cosmos-balance${studentBalance.R >= 2 ? '' : ' cosmos-balance-nod'}`} role="status">{balanceText(studentBalance)}</p>}
 
       {/* Quadrant hover tooltip */}
       {hoveredQuadrant !== null && (

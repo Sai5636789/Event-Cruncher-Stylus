@@ -3,7 +3,8 @@ const DEV_COOKIE = 'ecs_dev_session';
 const DEV_SESSION_SECONDS = 8 * 60 * 60;
 const DEV_ISSUER = 'ecs-dev-login';
 const DEV_USERNAME = /^[a-zA-Z0-9._@-]{1,64}$/;
-const LOCAL_ORIGINS = ['http://localhost:3000', 'http://localhost:8080', 'http://127.0.0.1:3000', 'http://127.0.0.1:8080'];
+// Local ports, as in the request to UF IT: ECS 3000, Grammar Cruncher 3001, landing page 3003.
+const LOCAL_ORIGINS = ['3000', '3001', '3003'].flatMap(port => [`http://localhost:${port}`, `http://127.0.0.1:${port}`]);
 
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const sign = (secret, payload) => createHmac('sha256', secret).update(payload).digest('base64url');
@@ -50,6 +51,14 @@ function createWorkspaceIdentity(db, env = process.env) {
         await db.query(`CREATE TABLE IF NOT EXISTS workspace_session_revocations (
             session_hash CHAR(64) PRIMARY KEY, revoked_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
         ) ENGINE=InnoDB`);
+        // "Sign out everywhere": every session of the person that started before this moment has ended.
+        await db.query(`CREATE TABLE IF NOT EXISTS workspace_logout_all (
+            subject_hash CHAR(64) PRIMARY KEY, logged_out_ms BIGINT NOT NULL
+        ) ENGINE=InnoDB`);
+        // When ECS first saw each session (used when the proxy does not pass the login time).
+        await db.query(`CREATE TABLE IF NOT EXISTS workspace_sessions_seen (
+            session_hash CHAR(64) PRIMARY KEY, subject_hash CHAR(64) NOT NULL, first_seen_ms BIGINT NOT NULL, INDEX (subject_hash)
+        ) ENGINE=InnoDB`);
     })().catch(error => { ready = null; throw error; }));
 
     const rawCount = (req, name) => (req.rawHeaders || []).filter((value, i) => i % 2 === 0 && value.toLowerCase() === name).length;
@@ -61,11 +70,17 @@ function createWorkspaceIdentity(db, env = process.env) {
     function identify(req) {
         if (mode === 'shibboleth') {
             const key = req.headers['x-ecs-proxy-key'], subject = req.headers['x-ecs-shib-user'], sessionId = req.headers['x-ecs-shib-session'];
+            const instant = req.headers['x-ecs-shib-auth-instant'];
             if (typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key) || !timingSafeEqual(Buffer.from(key), Buffer.from(secret)) ||
                 typeof subject !== 'string' || !subject || subject.length > 1024 || /[\s,;\x00-\x1f\x7f]/.test(subject) ||
                 typeof sessionId !== 'string' || !/^[a-zA-Z0-9._:-]{1,256}$/.test(sessionId) ||
-                rawCount(req, 'x-ecs-proxy-key') > 1 || rawCount(req, 'x-ecs-shib-user') > 1 || rawCount(req, 'x-ecs-shib-session') > 1) return null;
-            return { subject, sessionId };
+                rawCount(req, 'x-ecs-proxy-key') > 1 || rawCount(req, 'x-ecs-shib-user') > 1 || rawCount(req, 'x-ecs-shib-session') > 1 ||
+                rawCount(req, 'x-ecs-shib-auth-instant') > 1) return null;
+            // Optional: when the person actually logged in at the university (Shibboleth's Shib-Authentication-Instant).
+            // Malformed means "not supplied", never "trusted".
+            const loginMs = typeof instant === 'string' && instant.length <= 64 && /^\d{4}-\d{2}-\d{2}T[\d:.]+(Z|[+-]\d{2}:?\d{2})$/.test(instant) ? Date.parse(instant) : NaN;
+            // A login time in the future (beyond a few minutes of clock difference) is not believable: ignore it.
+            return { subject, sessionId, loginMs: Number.isFinite(loginMs) && loginMs <= Date.now() + 300000 ? loginMs : null };
         }
         const [payload, mac] = readCookie(req, DEV_COOKIE).split('.');
         if (!payload || !mac) return null;
@@ -74,7 +89,7 @@ function createWorkspaceIdentity(db, env = process.env) {
         try {
             const { u, s, exp } = JSON.parse(Buffer.from(payload, 'base64url').toString());
             if (typeof u !== 'string' || !DEV_USERNAME.test(u) || typeof s !== 'string' || !/^[a-f0-9]{32}$/.test(s) || !(exp > Date.now())) return null;
-            return { subject: u, sessionId: s };
+            return { subject: u, sessionId: s, loginMs: null };
         } catch { return null; }
     }
     const loginRequired = (res, message) => res.status(401).json({ error: message, code: 'WORKSPACE_LOGIN_REQUIRED', authMode: mode });
@@ -88,11 +103,35 @@ function createWorkspaceIdentity(db, env = process.env) {
         if (!who) return loginRequired(res, mode === 'dev' ? 'Sign in to open your workspace.' : 'Your university login is required. Sign in again and reload this page.');
         req.workspaceSubject = sha256(JSON.stringify([issuer, who.subject]));
         req.workspaceSession = sha256(JSON.stringify([issuer, who.subject, who.sessionId]));
-        return ensure().then(() => db.execute('SELECT session_hash FROM workspace_session_revocations WHERE session_hash = ?', [req.workspaceSession]))
-            .then(([rows]) => {
-                if (rows.length) return res.status(401).json({ error: 'This login session has ended. Sign in again.', code: 'WORKSPACE_LOGGED_OUT', authMode: mode });
-                next();
-            }).catch(() => res.status(503).json({ error: 'Could not verify your login session. Please try again.' }));
+        req.workspaceLoginMs = who.loginMs;
+        req.workspaceLogin = who.subject;            // shown to administrators only, e.g. on a course change request
+        return ensure().then(() => ended(req)).then(reason => {
+            if (reason === 'session') return res.status(401).json({ error: 'This login session has ended. Sign in again.', code: 'WORKSPACE_LOGGED_OUT', authMode: mode });
+            if (reason === 'everywhere') return res.status(401).json({ error: 'You signed out everywhere. Close every browser window, then sign in again.', code: 'WORKSPACE_LOGGED_OUT', everywhere: true, authMode: mode });
+            next();
+        }).catch(() => res.status(503).json({ error: 'Could not verify your login session. Please try again.' }));
+    }
+    // Why this request's session can no longer be used: 'session' (logged out), 'everywhere' (started before a
+    // "sign out everywhere"), or null. A session started before it counts by the university login time when the
+    // proxy passes it, else by when ECS first saw the session. The login time also covers a session ECS had never
+    // seen: a silent university sign-in after "sign out everywhere" keeps the old login time, so it is refused too.
+    async function ended(req) {
+        const [rows] = await db.execute(`SELECT (SELECT 1 FROM workspace_session_revocations WHERE session_hash = ?) AS revoked,
+            (SELECT logged_out_ms FROM workspace_logout_all WHERE subject_hash = ?) AS everywhere`, [req.workspaceSession, req.workspaceSubject]);
+        if (rows[0]?.revoked) return 'session';
+        const cutoff = rows[0]?.everywhere === null || rows[0]?.everywhere === undefined ? null : Number(rows[0].everywhere);
+        if (cutoff === null) return null;
+        let started = req.workspaceLoginMs;
+        if (started === null) {
+            const [seen] = await db.execute('SELECT first_seen_ms FROM workspace_sessions_seen WHERE session_hash = ?', [req.workspaceSession]);
+            started = seen.length ? Number(seen[0].first_seen_ms) : null;
+        }
+        return started !== null && started <= cutoff ? 'everywhere' : null;
+    }
+    // Remember when ECS first saw this session (every page opens its workspace first, so sessions are recorded early).
+    async function seen(req) {
+        await db.execute('INSERT IGNORE INTO workspace_sessions_seen (session_hash, subject_hash, first_seen_ms) VALUES (?, ?, ?)',
+            [req.workspaceSession, req.workspaceSubject, Date.now()]);
     }
     async function lookup(req, executor = db) {
         await ensure();
@@ -101,6 +140,8 @@ function createWorkspaceIdentity(db, env = process.env) {
     }
     // The first login creates the person's one workspace; every later login, on any device, returns it.
     async function open(req) {
+        await ensure();
+        await seen(req);
         const existing = await lookup(req);
         if (existing) return existing;
         const connection = await db.getConnection();
@@ -127,6 +168,17 @@ function createWorkspaceIdentity(db, env = process.env) {
         await ensure();
         await db.execute('INSERT IGNORE INTO workspace_session_revocations (session_hash) VALUES (?)', [req.workspaceSession]);
     }
+    // Ends every session of this person, on every device and hostname, that started up to now.
+    async function revokeEverywhere(req) {
+        await revoke(req);
+        const now = Date.now();
+        await db.execute(`INSERT INTO workspace_logout_all (subject_hash, logged_out_ms) VALUES (?, ?)
+            ON DUPLICATE KEY UPDATE logged_out_ms = GREATEST(logged_out_ms, VALUES(logged_out_ms))`, [req.workspaceSubject, now]);
+        // Every session ECS has seen for this person ends for good (this also covers a proxy that passes no login time).
+        await db.execute(`INSERT IGNORE INTO workspace_session_revocations (session_hash)
+            SELECT session_hash FROM workspace_sessions_seen WHERE subject_hash = ? AND first_seen_ms <= ?`, [req.workspaceSubject, now]);
+        await db.execute('DELETE FROM workspace_sessions_seen WHERE subject_hash = ? AND first_seen_ms <= ?', [req.workspaceSubject, now]);
+    }
 
     // Local development sign-in. Not mounted in Shibboleth mode, and the constructor refuses dev mode in production.
     function installDevLogin(app) {
@@ -148,6 +200,6 @@ function createWorkspaceIdentity(db, env = process.env) {
         if (mode === 'dev') res.clearCookie(DEV_COOKIE, cookieClear(req));
     }
     const cookieClear = req => ({ httpOnly: true, sameSite: 'strict', path: '/api', secure: !!req.secure });
-    return { mode, origins, guard, lookup, open, revoke, logoutPath, installDevLogin, clearSessionCookies, ensureSchema: ensure };
+    return { mode, origins, guard, lookup, open, revoke, revokeEverywhere, logoutPath, installDevLogin, clearSessionCookies, ensureSchema: ensure };
 }
 module.exports = { createWorkspaceIdentity, LOCAL_ORIGINS, DEV_COOKIE };

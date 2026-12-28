@@ -26,9 +26,13 @@ function createEngine1(env = process.env) {
     };
 }
 // German speech comes from the Chatterbox container (tts/). One voice, German only.
+// The generation settings live in the tts service (TTS_EXAGGERATION, TTS_CFG_WEIGHT, TTS_TEMPERATURE). This label names them so that
+// audio made with other settings counts as out of date; change ECS_SPEECH_VOICE whenever those settings change.
+// Part of the speech cache key: change it when the voice changes, so old audio is not replayed.
+const VOICE_SETTINGS = 'chatterbox-de de_f1 e0.25 c0.2 t0.05';
 function ttsConfig(env = process.env) {
     const baseURL = (env.TTS_BASE_URL || 'http://tts:8000/v1').replace(/\/+$/, '');
-    return { configured: !!baseURL, baseURL, apiKey: env.TTS_API_KEY || '', voice: 'default', model: 'chatterbox', language: 'de', engine: 'Chatterbox' };
+    return { configured: !!baseURL, baseURL, apiKey: env.TTS_API_KEY || '', voice: 'default', model: 'chatterbox', language: 'de', engine: 'Chatterbox', settings: env.ECS_SPEECH_VOICE || VOICE_SETTINGS };
 }
 async function synthesize(text, env = process.env) {
     const config = ttsConfig(env);

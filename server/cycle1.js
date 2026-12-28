@@ -51,7 +51,7 @@ function installCycle1(app, db, authenticate, loadSettings, protection, options 
         if (!rows.length) problem(404, 'Script version not found.'); return { ...rows[0], script: parse(rows[0].script), inputs: parse(rows[0].inputs) };
     }
     function voiceFor() { return ttsConfig(env).voice; }
-    const audioHash = (line, voice) => { const config = ttsConfig(env); return hash(JSON.stringify([line.text, 'chatterbox', config.model, config.language, voice])); };
+    const audioHash = (line, voice) => { const config = ttsConfig(env); return hash(JSON.stringify([line.text, 'chatterbox', config.model, config.language, voice, config.settings])); };
     async function summary(p) {
         const config = ttsConfig(env);
         if (!p.current_version) return { project: { id: p.id, title: p.title, version: 0, busy: !!p.busy_token && new Date(p.busy_until) > new Date() }, script: null, audio: [], exports: [], tts: { configured: config.configured, engine: config.engine } };
@@ -107,7 +107,13 @@ function installCycle1(app, db, authenticate, loadSettings, protection, options 
         if (files.length > 20) problem(413, 'Use at most 20 worksheet references for a spin.');
         // Corpus files are the instructor's saved references. Their content never goes to the student API.
         let corpus = [];
-        try { [corpus] = await db.query('SELECT id, name, mime, OCTET_LENGTH(data) AS size FROM ecs_corpus_files ORDER BY created_at, id LIMIT 21'); } catch (e) { if (e.code !== 'ER_NO_SUCH_TABLE') throw e; }
+        // Only the reference files of this draft's course (its assignment); drafts with no course use the default library.
+        const courseId = options.courseIdFor ? await options.courseIdFor(req.workspaceUser, req.recordingContext) : null;
+        try { [corpus] = await db.query('SELECT id, name, mime, OCTET_LENGTH(data) AS size FROM ecs_corpus_files WHERE assignment_id <=> ? ORDER BY created_at, id LIMIT 21', [courseId]); }
+        catch (e) {
+            if (e.code === 'ER_BAD_FIELD_ERROR') [corpus] = await db.query('SELECT id, name, mime, OCTET_LENGTH(data) AS size FROM ecs_corpus_files ORDER BY created_at, id LIMIT 21');
+            else if (e.code !== 'ER_NO_SUCH_TABLE') throw e;
+        }
         if (corpus.length > 20) problem(413, 'Use at most 20 instructor reference files for Cycle 1.');
         const references = [...files.map(file => ({ ...file, student: true })), ...corpus];
         if (references.reduce((total, file) => total + Number(file.size), 0) > 25 * 1024 * 1024) problem(413, 'Selected references exceed 25 MiB. Reduce attachments before Spin.');
@@ -178,6 +184,7 @@ function installCycle1(app, db, authenticate, loadSettings, protection, options 
             if (existing.busy_token && new Date(existing.busy_until) > new Date()) problem(409, 'This Spin is still running. Reopen the draft to check its status.');
             await db.execute("UPDATE cycle1_operations SET state = 'failed' WHERE workspace_id = ? AND request_id = ?", [req.workspaceUser, key]);
         }
+        if (options.guardSpin) await options.guardSpin(req);     // e.g. the instructor's "script first" hold
         let p;
         const [tabs] = await db.execute('SELECT project_id FROM cycle1_tabs WHERE workspace_id = ? AND context_id = ?', [req.workspaceUser, req.recordingContext]);
         if (tabs.length) p = await project(req, tabs[0].project_id);
@@ -196,7 +203,7 @@ function installCycle1(app, db, authenticate, loadSettings, protection, options 
                 if (!claimed.affectedRows) problem(409, 'This Spin is already running or complete. Reopen the draft.');
             } else await db.execute("INSERT INTO cycle1_operations (workspace_id, request_id, project_id, state) VALUES (?, ?, ?, 'running')", [req.workspaceUser, key, p.id]);
             operationClaimed = true;
-            const config = await loadSettings(); inputs = await collectInputs(req, p, config.settings);
+            const config = await loadSettings(req); inputs = await collectInputs(req, p, config.settings);
             const messages = engineMessages(config.settings, inputs), signal = AbortSignal.any([AbortSignal.timeout(150000), ...(req.aiSignal ? [req.aiSignal] : [])]);
             let script;
             for (let attempt = 0; attempt < 2; attempt++) {

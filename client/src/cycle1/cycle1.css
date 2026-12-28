@@ -32,3 +32,17 @@
 
 .cycle1-primary { background: #1e2f52; color: white; border-color: #1e2f52; }
 .cycle1-approve-note { margin: .6rem 0; }
+.script-first { margin: 10px 0; padding: 10px 12px; border: 1px solid #cfc7b6; border-radius: 8px; background: #fbf8f1; }
+.script-first h3 { margin: 0 0 6px; }
+.script-first-lines { margin: 6px 0; padding-left: 20px; font-size: 14px; }
+.script-first-problems { margin: 6px 0; padding-left: 20px; color: #9a3a2a; font-size: 14px; }
+.cycle1-review-split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+.cycle1-review-findings { position: sticky; top: 8px; max-height: 80vh; overflow: auto; }
+@media (max-width: 900px) { .cycle1-review-split { grid-template-columns: 1fr; } .cycle1-review-findings { position: static; max-height: none; } }
+
+/* Switch between the skit and its Engine 2 check */
+.cycle1-views { display: flex; gap: 0; margin: .6rem 0; }
+.cycle1-views button { border: 1px solid #5b6577; background: white; padding: .45rem 1rem; cursor: pointer; font: inherit; }
+.cycle1-views button:first-child { border-radius: .4rem 0 0 .4rem; }
+.cycle1-views button:last-child { border-radius: 0 .4rem .4rem 0; border-left: 0; }
+.cycle1-views button.cycle1-view-on { background: #1f2430; color: white; }

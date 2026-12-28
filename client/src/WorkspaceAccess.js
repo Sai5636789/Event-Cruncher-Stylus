@@ -1,7 +1,8 @@
 import { prepareRecordingTab } from './project/recordingTab';
+import DraftBar from './project/DraftBar';
 import DevLogin from './DevLogin';
 import React, { useEffect, useState } from 'react';
-import { workspaceFetch, setWorkspaceIdentity, getWorkspaceIdentity, subscribeWorkspaceIdentity, verifyWorkspaceIdentity, concealWorkspace, logoutWorkspace, reopenWorkspace } from './project/workspaceFetch';
+import { setWorkspaceIdentity, getWorkspaceIdentity, subscribeWorkspaceIdentity, verifyWorkspaceIdentity, concealWorkspace, logoutWorkspace, reopenWorkspace, probeLogin, signInAgainUrl } from './project/workspaceFetch';
 
 let pendingWorkspace;
 function openWorkspace() {
@@ -36,7 +37,7 @@ function openWorkspace() {
   return pendingWorkspace;
 }
 
-export default function WorkspaceAccess({ children }) {
+export default function WorkspaceAccess({ children, showDrafts = true }) {
   const [identity, setIdentity] = useState(getWorkspaceIdentity);
   useEffect(() => subscribeWorkspaceIdentity(setIdentity), []);
   useEffect(() => {
@@ -72,22 +73,11 @@ export default function WorkspaceAccess({ children }) {
     });
     return () => { cancelled = true; };
   }, [attempt]);
-  const [clearing, setClearing] = useState(false);
-  async function clearEverything() {
-    if (!window.confirm('Clear everything in your account?\n\nThis permanently deletes ALL your worksheet answers, Spin drafts, recordings, and the audio, PPTX and MP4 files that were generated. It cannot be undone.')) return;
-    setClearing(true);
-    try {
-      const response = await workspaceFetch('/api/workspace/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: 'CLEAR' }) });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || 'Could not clear your data.');
-      try { Object.keys(window.sessionStorage).filter(key => /^(tdp_tab_v1:|ecs_)/.test(key)).forEach(key => window.sessionStorage.removeItem(key)); } catch (_) {}
-      window.location.assign('/');
-    } catch (reason) { window.alert(reason.message); setClearing(false); }
-  }
   if (identity.signedOut) return <main className="ecs-workspace-logout-card">
     <h1>{identity.pending ? 'Signing out…' : identity.logoutFailed ? 'Logout needs to finish' : 'You are signed out'}</h1>
     {identity.error && <p role="alert">{identity.error}</p>}
-    {identity.logoutFailed ? <button onClick={logoutWorkspace}>Retry logout</button> : !identity.pending && <>
+    {identity.logoutFailed ? <button onClick={() => logoutWorkspace({ everywhere: identity.everywhere })}>Retry logout</button> : !identity.pending && <>
+      {identity.everywhere && <p>You signed out everywhere. Close every browser window before anyone else uses this computer.</p>}
       <p>Your saved drafts will be here when you sign in again.</p>
       <button onClick={reopenWorkspace}>Sign in</button>
     </>}
@@ -97,7 +87,13 @@ export default function WorkspaceAccess({ children }) {
   if (error) return <main><p role="alert">{error}</p><button onClick={() => setAttempt(value => value + 1)}>Try again</button></main>;
   if (!drafts) return <p role="status">Opening ECS…</p>;
   return <><header className="ecs-workspace-session-bar">
-    <button type="button" disabled={clearing} onClick={clearEverything} title="Delete all your worksheets, Spin drafts, recordings, audio, PPTX and MP4 files">{clearing ? 'Clearing…' : 'Clear everything'}</button>
-    <button type="button" onClick={logoutWorkspace}>Log out</button>
-  </header><p role="status" hidden={!identity.checking}>Verifying your university account…</p><div hidden={identity.checking}>{children}</div></>;
+    {showDrafts && drafts.drafts && <DraftBar drafts={drafts.drafts} current={drafts.current} />}
+    <button type="button" title="Ends your login on every computer and every TDP address" onClick={() => logoutWorkspace({ everywhere: true })}>Sign out</button>
+  </header>
+  {identity.loginExpired && <div className="ecs-login-expired" role="alert">
+    <span>Your login has expired. Your work on this page is kept; sign in again to keep saving.</span>
+    <button type="button" onClick={() => window.open(signInAgainUrl(identity.authMode), '_blank')}>Sign in again</button>
+    <button type="button" onClick={() => probeLogin()}>I have signed in</button>
+  </div>}
+  <p role="status" hidden={!identity.checking}>Verifying your university account…</p><div hidden={identity.checking}>{children}</div></>;
 }

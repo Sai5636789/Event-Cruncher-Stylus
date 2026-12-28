@@ -2,13 +2,19 @@
 # by nginx. Nothing environment-specific is baked in; the container reads its
 # settings from environment variables when it starts:
 #
-#   CLIENT_PORT            Port nginx listens on.                   (3000)
+#   CLIENT_PORT            Port for ECS (root opens /start).         (3000)
+#   GC_PORT                Port for Grammar Cruncher (/grammar/).    (3001)
+#   LANDING_PORT           Port for the landing page.               (3003)
 #   API_BASE_URL           URL the browser uses for the API. Empty means
 #                          same origin (/api/...).                  ()
 #   API_UPSTREAM           Where nginx forwards /api requests.      (http://server:4000)
 #   CLIENT_MAX_BODY_SIZE   Largest request body nginx accepts.      (100m)
 #   PROXY_READ_TIMEOUT     How long nginx waits for the API.        (300s)
 #   DNS_RESOLVER           Resolver nginx uses to find the API.     (127.0.0.11, Docker's)
+#   GC_UPSTREAM            Where nginx forwards /grammar/ (Grammar Cruncher with the
+#                          Recording Space, the ecs-gc container).  (http://gc:8080)
+#   ECS_HOST_ROOTS         Root page per hostname, host=path,...     ()
+#   ECS_HOME_ORIGIN        Optional home address for student pages. ()
 
 # ---- Build stage ----
 FROM node:22-bookworm AS build
@@ -28,11 +34,16 @@ RUN npm run build
 FROM nginx:stable AS runtime
 
 ENV CLIENT_PORT=3000 \
+    GC_PORT=3001 \
+    LANDING_PORT=3003 \
     API_BASE_URL= \
     API_UPSTREAM=http://server:4000 \
     CLIENT_MAX_BODY_SIZE=100m \
     PROXY_READ_TIMEOUT=300s \
-    DNS_RESOLVER=127.0.0.11
+    DNS_RESOLVER=127.0.0.11 \
+    GC_UPSTREAM=http://gc:8080 \
+    ECS_HOST_ROOTS= \
+    ECS_HOME_ORIGIN=
 
 COPY --from=build /app/build /usr/share/nginx/html
 COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
@@ -43,4 +54,4 @@ COPY nginx/40-ecs-runtime-config.sh /docker-entrypoint.d/40-ecs-runtime-config.s
 RUN sed -i 's/\r$//' /etc/nginx/templates/default.conf.template /docker-entrypoint.d/40-ecs-runtime-config.sh \
     && chmod +x /docker-entrypoint.d/40-ecs-runtime-config.sh
 
-EXPOSE 3000
+EXPOSE 3000 3001 3003

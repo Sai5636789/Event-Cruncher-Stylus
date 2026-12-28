@@ -2,8 +2,14 @@
 # from the container's environment, and nginx's own $variables are left alone.
 
 server {
+    # One server on the three ports in the request to UF IT: ECS (CLIENT_PORT, 3000), Grammar Cruncher (GC_PORT,
+    # 3001) and the landing page (LANDING_PORT, 3003). Each serves the whole platform; only the root page differs.
     listen ${CLIENT_PORT};
+    listen ${GC_PORT};
+    listen ${LANDING_PORT};
     server_name _;
+    # Redirects keep the address the browser used (the proxy's), not this container's port.
+    absolute_redirect off;
 
     root /usr/share/nginx/html;
     index index.html;
@@ -42,8 +48,48 @@ server {
         proxy_send_timeout ${PROXY_READ_TIMEOUT};
     }
 
+    # Grammar Cruncher's student app with the Recording Space (the ecs-gc container), under /grammar/ on this
+    # same address so it shares the Shibboleth sign-in. The Shibboleth proxy's secret key and identity headers
+    # are meant for the ECS API only, so they are removed here, as are cookies.
+    location /grammar/ {
+        if ($ecs_off_home) { return 302 $ecs_home_origin$request_uri; }
+        resolver ${DNS_RESOLVER} valid=10s;
+        set $gc_upstream ${GC_UPSTREAM};
+
+        proxy_pass $gc_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header Cookie "";
+        proxy_set_header Authorization "";
+        proxy_set_header X-ECS-Proxy-Key "";
+        proxy_set_header X-ECS-Shib-User "";
+        proxy_set_header X-ECS-Shib-Session "";
+        proxy_set_header X-ECS-Shib-Auth-Instant "";
+        proxy_hide_header Set-Cookie;
+        proxy_read_timeout 60s;
+    }
+    location = /grammar {
+        if ($ecs_off_home) { return 302 $ecs_home_origin/grammar/; }
+        return 301 /grammar/;
+    }
+
+    # The root page depends on the hostname (ECS_HOST_ROOTS), otherwise on the port (3000 ECS, 3001 Grammar Cruncher,
+    # 3003 the landing page); with a home hostname (ECS_HOME_ORIGIN), the other
+    # hostnames move there. A root link with a query (a sign-in return link, ?next=...) stays on the landing page.
+    location = / {
+        set $ecs_go $ecs_root_path;
+        if ($args != "") { set $ecs_go ""; }
+        set $ecs_target $ecs_go;
+        if ($ecs_target = "") { set $ecs_target $request_uri; }
+        if ($ecs_off_home) { return 302 $ecs_home_origin$ecs_target; }
+        if ($ecs_go != "") { return 302 $ecs_go; }
+        add_header Cache-Control "no-cache";
+        try_files /index.html =404;
+    }
+
     # Single-page application fallback.
     location / {
+        if ($ecs_off_home) { return 302 $ecs_home_origin$request_uri; }
         add_header Cache-Control "no-cache";
         try_files $uri $uri/ /index.html;
     }

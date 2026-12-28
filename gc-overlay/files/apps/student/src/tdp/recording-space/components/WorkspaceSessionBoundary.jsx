@@ -1,6 +1,20 @@
 import React, { useEffect, useState } from 'react';
-import { ECS_APP_URL } from '../services/recordingTab';
-import { openWorkspace, getWorkspaceSession, subscribeWorkspace, flushWorkspace, downloadWorkspaceBackup, verifyWorkspaceIdentity, concealWorkspace, logoutWorkspace, reopenWorkspace, downloadPreviousSharedDraft } from '../services/workspaceSession';
+import { ECS_APP_URL, SIGN_IN_URL } from '../services/recordingTab';
+import { openWorkspace, getWorkspaceSession, subscribeWorkspace, flushWorkspace, downloadWorkspaceBackup, verifyWorkspaceIdentity, concealWorkspace, logoutWorkspace, reopenWorkspace, downloadPreviousSharedDraft, probeLogin } from '../services/workspaceSession';
+import { takeVault } from '../services/takeVault';
+
+// Where "Sign in again" goes: any page of the site starts a new university login; signed-in.html just says it worked.
+export function signInAgainUrl(authMode, base = authMode === 'shibboleth' ? ECS_APP_URL : SIGN_IN_URL) {
+  return `${base.replace(/\/$/, '')}/${authMode === 'shibboleth' ? 'signed-in.html' : ''}`;
+}
+
+// Logging out deletes takes that were not saved yet from this computer, so the student confirms first.
+export async function confirmLogout(session, everywhere, { vault = takeVault, confirm = text => window.confirm(text) } = {}) {
+  const unsaved = await vault.count(session.userId).catch(() => 0);
+  if (unsaved && !confirm(`${unsaved} recording${unsaved === 1 ? ' is' : 's are'} not saved to the server yet. Logging out deletes ${unsaved === 1 ? 'it' : 'them'} from this computer.\n\nLog out anyway?`)) return false;
+  if (everywhere && !confirm('Sign out everywhere?\n\nThis ends your login on every computer and every TDP address (ECS, Grammar Cruncher and the landing page). Afterwards, close every browser window before anyone else uses this computer.')) return false;
+  return true;
+}
 
 export default function WorkspaceSessionBoundary({ children }) {
   const [ready, setReady] = useState(false);
@@ -30,13 +44,18 @@ export default function WorkspaceSessionBoundary({ children }) {
   useEffect(() => {
     let active = true;
     setError('');
-    openWorkspace().then(() => { if (active) setReady(true); }).catch(reason => {
+    openWorkspace().then(() => {
+      if (!active) return;
+      setReady(true);
+      // Takes another account left on this computer are not this person's to see.
+      takeVault.removeOthers(getWorkspaceSession().userId).catch(() => {});
+    }).catch(reason => {
       if (!active) return;
       setError(reason.message);
       // One sign-in for both apps: go to the shared sign-in page and come back here afterwards.
       if ((reason.code === 'WORKSPACE_LOGIN_REQUIRED' || reason.code === 'WORKSPACE_LOGGED_OUT') && reason.authMode === 'dev') {
         setLoginMode('dev');
-        window.location.replace(`${ECS_APP_URL.replace(/\/$/, '')}/?next=${encodeURIComponent(window.location.href)}`);
+        window.location.replace(`${SIGN_IN_URL.replace(/\/$/, '')}/?next=${encodeURIComponent(window.location.href)}`);
       }
     });
     return () => { active = false; };
@@ -49,7 +68,8 @@ export default function WorkspaceSessionBoundary({ children }) {
       {error && <p role="alert">{error}</p>}
     </div>}
     {session.error && <p role="alert">{session.error}</p>}
-    {session.logoutFailed ? <button type="button" onClick={logoutWorkspace}>Retry logout</button> : !session.pending && <>
+    {session.logoutFailed ? <button type="button" onClick={() => logoutWorkspace({ everywhere: session.everywhere })}>Retry logout</button> : !session.pending && <>
+      {session.everywhere && <p>You signed out everywhere. Close every browser window before anyone else uses this computer.</p>}
       <p>Your saved drafts will be here when you sign in again.</p>
       <button type="button" onClick={reopenWorkspace}>Sign in</button>
     </>}
@@ -65,8 +85,14 @@ export default function WorkspaceSessionBoundary({ children }) {
   </main>;
   return <>
     <header className="tdp-workspace-session-bar">
-      <button type="button" onClick={logoutWorkspace}>Log out</button>
+      <button type="button" title="Ends your login on every computer and every TDP address"
+        onClick={async () => { if (await confirmLogout(session, false)) logoutWorkspace({ everywhere: true }); }}>Sign out</button>
     </header>
+    {session.loginExpired && <div className="tdp-workspace-login-expired" role="alert">
+      <span>Your login has expired. Your recordings are kept on this computer and are saved as soon as you sign in again.</span>
+      <button type="button" onClick={() => { window.open(signInAgainUrl(session.authMode), '_blank'); }}>Sign in again</button>
+      <button type="button" onClick={() => probeLogin()}>I have signed in</button>
+    </div>}
     {session.error && <div className="tdp-workspace-save-error" role="alert">{session.error}
       {!session.conflict && <button type="button" onClick={flushWorkspace}>Retry save</button>}
     </div>}

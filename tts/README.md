@@ -1,7 +1,8 @@
 # ECS speech service (Chatterbox, German)
 
 The only text-to-speech engine in ECS. A small web service that turns skit lines into
-German speech with the open-source Chatterbox multilingual model, using one built-in voice.
+German speech with the open-source Chatterbox multilingual model, in one German female voice
+(`voices/de_f1.flac`, the reference recording the Chatterbox demo uses for German).
 
     POST /v1/audio/speech   {"input": "Guten Tag."}   ->  WAV (16-bit, 24 kHz, mono)
     GET  /health
@@ -16,5 +17,5 @@ German speech with the open-source Chatterbox multilingual model, using one buil
 
 ## Notes
 - Chatterbox is archived upstream (no updates). Every file carries its inaudible AI watermark.
-- Settings: `TTS_LANGUAGE` (de), `TTS_DEVICE` (auto: cuda, mps or cpu), `TTS_MAX_CHARS` (1000).
+- Settings: `TTS_LANGUAGE` (de), `TTS_DEVICE` (auto: cuda, mps or cpu), `TTS_MAX_CHARS` (1000), `TTS_EXAGGERATION` (0.25), `TTS_CFG_WEIGHT` (0.2, cfg/pace), `TTS_TEMPERATURE` (0.05).
 - The PyPI release (0.1.7) loads the multilingual V2 checkpoint. Set `TTS_T3_MODEL=v3` only with a newer source build.

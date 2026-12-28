@@ -1,0 +1,969 @@
+{
+ "entries": {
+  "e1": {
+   "id": "e1",
+   "kind": "data",
+   "who": "Group 1",
+   "text": "Saturday 14 October 1066. The fighting began about nine in the morning and lasted until dusk.",
+   "addr": [
+    "When"
+   ],
+   "C": "edge",
+   "verdict": "S",
+   "note": "Matches the one undisputed fact in the corpus.",
+   "lead": "When",
+   "scene": ""
+  },
+  "e2": {
+   "id": "e2",
+   "kind": "data",
+   "who": "Group 1",
+   "text": "The English stood in a tight shield wall on the ridge. The Normans had to attack uphill.",
+   "addr": [
+    "How",
+    "Where"
+   ],
+   "C": "edge",
+   "verdict": "S",
+   "note": "Fits Poitiers' higher ground and the shield wall.",
+   "lead": "Where",
+   "scene": ""
+  },
+  "e3": {
+   "id": "e3",
+   "kind": "dialogue",
+   "who": "Harold",
+   "text": "We marched south from the north to be here. Hold the line!",
+   "addr": [
+    "When",
+    "Who"
+   ],
+   "C": "edge",
+   "verdict": "S",
+   "note": "The march is in the corpus; the speech is invented.",
+   "lead": "When",
+   "scene": ""
+  },
+  "e4": {
+   "id": "e4",
+   "kind": "data",
+   "who": "Group 2",
+   "text": "Harold had just beaten the Vikings at Stamford Bridge the day before.",
+   "addr": [
+    "What",
+    "When"
+   ],
+   "C": "edge",
+   "verdict": "X",
+   "note": "Conflicts with agreed dates: Stamford Bridge was 25 September, the battle 14 October.",
+   "lead": "When",
+   "scene": ""
+  },
+  "e5": {
+   "id": "e5",
+   "kind": "data",
+   "who": "Group 2",
+   "text": "William's whole army was knights on horses.",
+   "addr": [
+    "How",
+    "Who"
+   ],
+   "C": "edge",
+   "verdict": "X",
+   "note": "Conflicts with agreed composition: about half infantry, a quarter cavalry, a quarter archers.",
+   "lead": "Who",
+   "scene": ""
+  },
+  "e6": {
+   "id": "e6",
+   "kind": "data",
+   "who": "Group 3",
+   "text": "Harold's army was on horseback too.",
+   "addr": [
+    "Who"
+   ],
+   "C": "edge",
+   "verdict": "X",
+   "note": "Conflicts with the English army being almost entirely infantry.",
+   "lead": "Who",
+   "scene": ""
+  },
+  "e7": {
+   "id": "e7",
+   "kind": "dialogue",
+   "who": "Norman captain",
+   "text": "Run! Pull back! Make them chase us down the hill!",
+   "addr": [
+    "How",
+    "What"
+   ],
+   "C": "edge",
+   "verdict": "S",
+   "note": "Matches the feigned flight (majority view; some historians doubt it).",
+   "lead": "What",
+   "scene": ""
+  },
+  "e8": {
+   "id": "e8",
+   "kind": "data",
+   "who": "Group 3",
+   "text": "The English broke ranks and rushed downhill after them.",
+   "addr": [
+    "What",
+    "Where"
+   ],
+   "C": "edge",
+   "verdict": "U",
+   "note": "Plausible, but the corpus has no finding at this pair, so nothing can be checked.",
+   "lead": "Where",
+   "scene": ""
+  },
+  "e9": {
+   "id": "e9",
+   "kind": "data",
+   "who": "Group 3",
+   "text": "Harold's brothers Gyrth and Leofwine died fighting beside him at the end.",
+   "addr": [
+    "When",
+    "Who",
+    "Why"
+   ],
+   "C": "vertex",
+   "verdict": "P",
+   "note": "One side only: Poitiers. The Tapestry shows them dying earlier.",
+   "lead": "Who",
+   "scene": ""
+  },
+  "e10": {
+   "id": "e10",
+   "kind": "data",
+   "who": "Group 4",
+   "text": "An arrow from a Norman archer hit Harold in the eye.",
+   "addr": [
+    "How"
+   ],
+   "C": "vertex",
+   "verdict": "P",
+   "note": "Stated as certain, but the corpus holds three accounts; the Tapestry arrow may be a restoration.",
+   "lead": "How",
+   "scene": ""
+  },
+  "e11": {
+   "id": "e11",
+   "kind": "dialogue",
+   "who": "William",
+   "text": "It was my sword that killed the king!",
+   "addr": [
+    "How"
+   ],
+   "C": "vertex",
+   "verdict": "P",
+   "note": "Carmen's version. It contradicts e10, and the corpus holds the same contradiction.",
+   "lead": "How",
+   "scene": ""
+  },
+  "e12": {
+   "id": "e12",
+   "kind": "data",
+   "who": "Group 4",
+   "text": "Harold's body was never certainly found. His mother offered gold for it and William refused.",
+   "addr": [
+    "Who"
+   ],
+   "C": "edge",
+   "verdict": "S",
+   "note": "Matches the heritage page: the body's place is unknown; William refused the mother.",
+   "lead": "Who",
+   "scene": ""
+  },
+  "e13": {
+   "id": "e13",
+   "kind": "dialogue",
+   "who": "English soldier",
+   "text": "I am so scared. What if we lose?",
+   "addr": null,
+   "C": null,
+   "verdict": "D",
+   "note": "Invented speech with no claim to check; not placed in a room.",
+   "lead": null,
+   "scene": ""
+  },
+  "e14": {
+   "id": "e14",
+   "kind": "data",
+   "who": "Group 1",
+   "text": "It happened on Senlac Hill, where Battle Abbey stands now.",
+   "addr": [
+    "Where"
+   ],
+   "C": "vertex",
+   "verdict": "P",
+   "note": "One site only. The corpus holds Senlac, Caldbec Hill and Crowhurst.",
+   "lead": "Where",
+   "scene": ""
+  },
+  "e15": {
+   "id": "e15",
+   "kind": "data",
+   "who": "Group 1",
+   "text": "William landed at Pevensey on 28 September.",
+   "addr": [
+    "What",
+    "When"
+   ],
+   "C": "edge",
+   "verdict": "S",
+   "note": "Matches the agreed landing date (a few sources say 29 September).",
+   "lead": "When",
+   "scene": ""
+  },
+  "e16": {
+   "id": "e16",
+   "kind": "data",
+   "who": "Group 4",
+   "text": "The English had few archers. The Normans had foot soldiers, horsemen and archers.",
+   "addr": [
+    "How",
+    "Who"
+   ],
+   "C": "edge",
+   "verdict": "S",
+   "note": "Matches the corpus, and corrects e5.",
+   "lead": "Who",
+   "scene": ""
+  },
+  "e17": {
+   "id": "e17",
+   "kind": "data",
+   "who": "Group 2",
+   "text": "The Normans attacked again and again and the shield wall held for hours.",
+   "addr": [
+    "How",
+    "When"
+   ],
+   "C": "edge",
+   "verdict": "S",
+   "note": "Fits the all-day fight with repeated charges.",
+   "lead": "When",
+   "scene": ""
+  },
+  "e18": {
+   "id": "e18",
+   "kind": "data",
+   "who": "Group 1",
+   "text": "However he died, Harold was killed and the Normans won.",
+   "addr": null,
+   "C": "coh",
+   "verdict": "S",
+   "note": "Agreed by every source.",
+   "lead": null,
+   "scene": ""
+  }
+ },
+ "order": [
+  "e1",
+  "e2",
+  "e3",
+  "e4",
+  "e5",
+  "e6",
+  "e7",
+  "e8",
+  "e9",
+  "e10",
+  "e11",
+  "e12",
+  "e13",
+  "e14",
+  "e15",
+  "e16",
+  "e17",
+  "e18"
+ ],
+ "corpus": {
+  "mass": [
+   [
+    [
+     "Who"
+    ],
+    1,
+    "Armies: Norman sources give huge English numbers (hundreds of thousands); English sources low; modern estimates far smaller."
+   ],
+   [
+    [
+     "What"
+    ],
+    1,
+    "Feigned flight: most historians accept it, some think it was invented later; Poitiers says used twice."
+   ],
+   [
+    [
+     "When"
+    ],
+    1,
+    "Jumieges has Harold dying in the morning; other accounts put it late. Landing 28 Sept (a few sources: 29)."
+   ],
+   [
+    [
+     "Where"
+    ],
+    1,
+    "Site: Poitiers (hill by the forest), Chronicle (hoary apple tree), Orderic (Senlac); Caldbec Hill and Crowhurst proposed."
+   ],
+   [
+    [
+     "Why"
+    ],
+    1,
+    "Claim to the throne: William says Edward promised it and Harold swore; Harold was crowned (Ealdred or, per Norman claim, Stigand)."
+   ],
+   [
+    [
+     "How"
+    ],
+    1,
+    "Harold's death: Carmen says William; Amatus, Wace, Tapestry suggest an arrow in the eye; Poitiers gives no detail."
+   ],
+   [
+    [
+     "Where",
+     "How",
+     "Who"
+    ],
+    0,
+    "No documented conflict found: the English army is described as almost entirely infantry."
+   ],
+   [
+    [
+     "Who",
+     "When",
+     "Why"
+    ],
+    1,
+    "Harold's brothers: Tapestry shows them dying early; Poitiers has their bodies near Harold, so late."
+   ],
+   [
+    [
+     "How",
+     "When",
+     "Who"
+    ],
+    1,
+    "Death compound: who struck (William or arrow), how, and when (morning or end of day) differ by source."
+   ],
+   [
+    [
+     "How",
+     "What",
+     "When"
+    ],
+    0,
+    "No documented conflict found."
+   ],
+   [
+    [
+     "What",
+     "Where",
+     "Why"
+    ],
+    0,
+    "No documented conflict found."
+   ],
+   [
+    [
+     "Where",
+     "How",
+     "What"
+    ],
+    0,
+    "No documented conflict found."
+   ],
+   [
+    [
+     "Where",
+     "Who",
+     "Why"
+    ],
+    0,
+    "No documented conflict found."
+   ],
+   [
+    [
+     "What",
+     "When",
+     "Why"
+    ],
+    0,
+    "No documented conflict found."
+   ]
+  ],
+  "edge": [
+   [
+    [
+     "Who"
+    ],
+    1,
+    "Harold, William, Gyrth and Leofwine recur across Poitiers, Carmen and the Tapestry."
+   ],
+   [
+    [
+     "What"
+    ],
+    1,
+    "Sources agree on a day-long battle, a Norman victory and Harold's death."
+   ],
+   [
+    [
+     "When"
+    ],
+    1,
+    "All agree: Saturday 14 October 1066, from about 9 am to dusk."
+   ],
+   [
+    [
+     "Where"
+    ],
+    1,
+    "The abbey tradition fills in what the chronicles leave vague."
+   ],
+   [
+    [
+     "Why"
+    ],
+    1,
+    "Norman and English accounts together show the succession crisis."
+   ],
+   [
+    [
+     "How"
+    ],
+    1,
+    "Tapestry, Wace, Amatus and Carmen each supply parts of how the fight and the death went."
+   ],
+   [
+    [
+     "Where",
+     "Who"
+    ],
+    1,
+    "Chronicle's hoary apple tree fits Harold's camp at Caldbec Hill on 13 October."
+   ],
+   [
+    [
+     "Where",
+     "How"
+    ],
+    1,
+    "Poitiers' higher ground by the forest fits a shield wall on the ridge."
+   ],
+   [
+    [
+     "When",
+     "Who"
+    ],
+    1,
+    "Harold's route fits together: Stamford Bridge 25 Sept, London, Caldbec Hill 13 Oct."
+   ],
+   [
+    [
+     "When",
+     "What"
+    ],
+    1,
+    "25 Sept Stamford Bridge, 28 Sept Pevensey landing, 14 Oct battle form one sequence."
+   ],
+   [
+    [
+     "When",
+     "How"
+    ],
+    1,
+    "Fighting from 9 am to dusk (sunset 4:54 pm) fits repeated charges and feints."
+   ],
+   [
+    [
+     "Who",
+     "How"
+    ],
+    1,
+    "English almost all infantry; Normans about half infantry, quarter cavalry, quarter archers."
+   ],
+   [
+    [
+     "Who",
+     "Why"
+    ],
+    1,
+    "Claimants Harold, William, Hardrada and Edgar with their claims fit together."
+   ],
+   [
+    [
+     "What",
+     "How"
+    ],
+    1,
+    "Poitiers' feints and the charges fit as one account of the tactics."
+   ],
+   [
+    [
+     "Where",
+     "What"
+    ],
+    0,
+    "No corpus finding."
+   ],
+   [
+    [
+     "Where",
+     "Why"
+    ],
+    0,
+    "No corpus finding."
+   ],
+   [
+    [
+     "When",
+     "Why"
+    ],
+    0,
+    "No corpus finding."
+   ],
+   [
+    [
+     "What",
+     "Why"
+    ],
+    0,
+    "No corpus finding."
+   ]
+  ],
+  "coherence": [
+   [
+    [],
+    "Harold died, the Normans won, William was crowned Christmas Day 1066."
+   ],
+   [
+    [
+     "How",
+     "Where",
+     "Who"
+    ],
+    "English held the ridge on foot in a tight line; Normans attacked uphill."
+   ],
+   [
+    [
+     "When",
+     "Who",
+     "Why"
+    ],
+    "Harold had beaten Hardrada three weeks earlier and then faced William."
+   ],
+   [
+    [
+     "How",
+     "What",
+     "When"
+    ],
+    "The fight ran all day with charges and feints."
+   ],
+   [
+    [
+     "What",
+     "Where",
+     "Why"
+    ],
+    "The Normans won near Hastings and William took the crown."
+   ]
+  ]
+ },
+ "variants": {
+  "A": {
+   "ids": [
+    "e1",
+    "e2",
+    "e3",
+    "e4",
+    "e7",
+    "e8",
+    "e9",
+    "e10",
+    "e11",
+    "e12",
+    "e13",
+    "e14",
+    "e15",
+    "e16",
+    "e17",
+    "e18",
+    "e19",
+    "e20",
+    "e21",
+    "e22",
+    "e23"
+   ],
+   "entries": {
+    "e4": {
+     "id": "e4",
+     "kind": "data",
+     "who": "Group 2",
+     "text": "Harold beat the Vikings at Stamford Bridge on 25 September, then marched south.",
+     "addr": [
+      "What",
+      "When"
+     ],
+     "C": "edge",
+     "verdict": "S",
+     "note": "Corrected: matches the agreed dates.",
+     "lead": "When",
+     "scene": ""
+    },
+    "e19": {
+     "id": "e19",
+     "kind": "data",
+     "who": "Group 5",
+     "text": "Harold, William and Harald Hardrada each claimed the throne.",
+     "addr": [
+      "Who",
+      "Why"
+     ],
+     "C": "edge",
+     "verdict": "S",
+     "note": "Matches the corpus on the claimants.",
+     "lead": "Who",
+     "scene": ""
+    },
+    "e20": {
+     "id": "e20",
+     "kind": "data",
+     "who": "Group 5",
+     "text": "Harold's men gathered at the hoary apple tree on Caldbec Hill the night before.",
+     "addr": [
+      "Where",
+      "Who"
+     ],
+     "C": "edge",
+     "verdict": "S",
+     "note": "Fits the Chronicle and Harold's camp.",
+     "lead": "Where",
+     "scene": ""
+    },
+    "e21": {
+     "id": "e21",
+     "kind": "data",
+     "who": "Group 5",
+     "text": "Some historians think the fight was at Caldbec Hill or Crowhurst, not Senlac.",
+     "addr": [
+      "Where"
+     ],
+     "C": "vertex",
+     "verdict": "P",
+     "note": "Gives the other side of e14, so the contradiction is now carried.",
+     "lead": "Where",
+     "scene": ""
+    },
+    "e22": {
+     "id": "e22",
+     "kind": "data",
+     "who": "Group 5",
+     "text": "Some historians think the feigned flight was invented after the battle.",
+     "addr": [
+      "What"
+     ],
+     "C": "vertex",
+     "verdict": "P",
+     "note": "Pairs with e7: both sides of the feigned flight are now present.",
+     "lead": "What",
+     "scene": ""
+    },
+    "e23": {
+     "id": "e23",
+     "kind": "data",
+     "who": "Group 5",
+     "text": "The Normans pretended to retreat to trap the English; it was a plan.",
+     "addr": [
+      "What"
+     ],
+     "C": "vertex",
+     "verdict": "P",
+     "note": "The other side of e22: both views of the feigned flight are present.",
+     "lead": "What",
+     "scene": ""
+    }
+   },
+   "expected": {
+    "nc": 10,
+    "nk": 3,
+    "R": 3.3333333333333335,
+    "X": [],
+    "twoSided": [
+     [
+      "How"
+     ],
+     [
+      "Where"
+     ],
+     [
+      "What"
+     ]
+    ],
+    "oneSided": [
+     [
+      "When",
+      "Who",
+      "Why"
+     ]
+    ],
+    "edgeQ": [
+     [
+      "How",
+      "What"
+     ],
+     [
+      "How",
+      "When"
+     ],
+     [
+      "How",
+      "Where"
+     ],
+     [
+      "How",
+      "Who"
+     ],
+     [
+      "What",
+      "When"
+     ],
+     [
+      "When"
+     ],
+     [
+      "When",
+      "Who"
+     ],
+     [
+      "Where",
+      "Who"
+     ],
+     [
+      "Who"
+     ],
+     [
+      "Who",
+      "Why"
+     ]
+    ],
+    "placement": {
+     "e1": 379,
+     "e2": 33,
+     "e3": 379,
+     "e4": 379,
+     "e7": 228,
+     "e8": 33,
+     "e9": 324,
+     "e10": 237,
+     "e11": 237,
+     "e12": 312,
+     "e13": null,
+     "e14": 62,
+     "e15": 379,
+     "e16": 312,
+     "e17": 379,
+     "e18": 156,
+     "e19": 312,
+     "e20": 33,
+     "e21": 62,
+     "e22": 267,
+     "e23": 267
+    }
+   }
+  },
+  "B": {
+   "ids": [
+    "e1",
+    "e2",
+    "e3",
+    "e4",
+    "e5",
+    "e6",
+    "e7",
+    "e8",
+    "e9",
+    "e10",
+    "e11",
+    "e12",
+    "e13",
+    "e14",
+    "e15",
+    "e16",
+    "e17",
+    "e18"
+   ],
+   "entries": {},
+   "expected": {
+    "nc": 8,
+    "nk": 4,
+    "R": 1.6,
+    "X": [
+     "e4",
+     "e5",
+     "e6"
+    ],
+    "twoSided": [
+     [
+      "How"
+     ]
+    ],
+    "oneSided": [
+     [
+      "When",
+      "Who",
+      "Why"
+     ],
+     [
+      "Where"
+     ]
+    ],
+    "edgeQ": [
+     [
+      "How",
+      "What"
+     ],
+     [
+      "How",
+      "When"
+     ],
+     [
+      "How",
+      "Where"
+     ],
+     [
+      "How",
+      "Who"
+     ],
+     [
+      "What",
+      "When"
+     ],
+     [
+      "When"
+     ],
+     [
+      "When",
+      "Who"
+     ],
+     [
+      "Who"
+     ]
+    ],
+    "placement": {
+     "e1": 379,
+     "e2": 33,
+     "e3": 379,
+     "e4": 379,
+     "e5": 312,
+     "e6": 312,
+     "e7": 228,
+     "e8": 33,
+     "e9": 324,
+     "e10": 237,
+     "e11": 237,
+     "e12": 312,
+     "e13": null,
+     "e14": 62,
+     "e15": 379,
+     "e16": 312,
+     "e17": 379,
+     "e18": 156
+    }
+   }
+  },
+  "C": {
+   "ids": [
+    "e1",
+    "e2",
+    "e3",
+    "e4",
+    "e5",
+    "e6",
+    "e7",
+    "e8",
+    "e9",
+    "e10",
+    "e11",
+    "e12",
+    "e13",
+    "e14",
+    "e18"
+   ],
+   "entries": {},
+   "expected": {
+    "nc": 5,
+    "nk": 4,
+    "R": 0.625,
+    "X": [
+     "e4",
+     "e5",
+     "e6"
+    ],
+    "twoSided": [
+     [
+      "How"
+     ]
+    ],
+    "oneSided": [
+     [
+      "When",
+      "Who",
+      "Why"
+     ],
+     [
+      "Where"
+     ]
+    ],
+    "edgeQ": [
+     [
+      "How",
+      "What"
+     ],
+     [
+      "How",
+      "Where"
+     ],
+     [
+      "When"
+     ],
+     [
+      "When",
+      "Who"
+     ],
+     [
+      "Who"
+     ]
+    ],
+    "placement": {
+     "e1": 379,
+     "e2": 33,
+     "e3": 379,
+     "e4": 379,
+     "e5": 312,
+     "e6": 312,
+     "e7": 228,
+     "e8": 33,
+     "e9": 324,
+     "e10": 237,
+     "e11": 237,
+     "e12": 312,
+     "e13": null,
+     "e14": 62,
+     "e18": 156
+    }
+   }
+  }
+ },
+ "corpusCounts": {
+  "contradictions": 8,
+  "complementarities": 14,
+  "R": 2.45
+ }
+}
