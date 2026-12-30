@@ -2,15 +2,15 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import HoodCard from './HoodCard';
 
 test('starts collapsed with only the title, and opens and closes with the triangle', () => {
-  render(<HoodCard title="Corpus-level Data Input"><h2>Corpus-level Data Input</h2><textarea aria-label="Source" defaultValue="Kapitel 7" /></HoodCard>);
-  const button = screen.getByRole('button', { name: 'Expand Corpus-level Data Input' });
+  render(<HoodCard title="Corpus Space"><h2>Corpus Space</h2><textarea aria-label="Source" defaultValue="Kapitel 7" /></HoodCard>);
+  const button = screen.getByRole('button', { name: 'Expand Corpus Space' });
   expect(button).toHaveAttribute('aria-expanded', 'false');
-  expect(screen.getByRole('heading', { name: 'Corpus-level Data Input' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Corpus Space' })).toBeVisible();
   expect(screen.queryByRole('textbox', { name: 'Source' })).toBeNull();
 
   fireEvent.click(button);
   expect(screen.getByRole('textbox', { name: 'Source' })).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Collapse Corpus-level Data Input' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse Corpus Space' }));
   // Collapsing only hides the content: what was typed is kept.
   expect(screen.getByRole('textbox', { name: 'Source', hidden: true })).toHaveValue('Kapitel 7');
 });

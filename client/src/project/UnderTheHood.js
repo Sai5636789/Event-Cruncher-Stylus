@@ -57,13 +57,16 @@ export default function UnderTheHood() {
   const [generationError, setGenerationError] = useState('');
   const [fileIds, setFileIds] = useState([]);
   const [suggestions, setSuggestions] = useState(null);
+  // Regenerate one criterion: the one being rewritten, and the replacements waiting for Keep or Discard (by criterion id).
+  const [regenerating, setRegenerating] = useState(null);
+  const [replacements, setReplacements] = useState({});
   const [notices, setNotices] = useState([]);
   const [course, setCourseState] = useState(getCourse);
   const [courses, setCourses] = useState([]);
   const [coursesSaved, setCoursesSaved] = useState(0);   // a course saved outside the Assignments card: it reloads its list
   const [inherited, setInherited] = useState(false);
   const [ownCopies, setOwnCopies] = useState([]);
-  const locked = busy || generating;
+  const locked = busy || generating || !!regenerating;
 
   const gotCourses = useCallback(list => {
     setCourses(list || []);
@@ -78,6 +81,7 @@ export default function UnderTheHood() {
     setDirty(false);
     setPreview(null);
     setSuggestions(null);
+    setReplacements({});
     setFileIds([]);
     setMessage('');
   }
@@ -164,18 +168,17 @@ export default function UnderTheHood() {
       setGenerationError('Add corpus text or tick the checkbox beside an uploaded file. For images, also describe the intended topic or scene in the corpus text so relevance can be checked.');
       return;
     }
+    if (!emptyFaces.length) {
+      setGenerationError('All six worksheets have criteria. Use Regenerate on one criterion, or clear a worksheet to generate it again.');
+      return;
+    }
     setGenerating(true);
     setError('');
     setMessage('');
     setNotices([]);
     try {
       const response = await fetch('/api/admin/project-settings/generate', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ settings: {
-          ...settings,
-          criteria: Object.fromEntries(faces.map(name => [name, settings.criteria[name].filter(entry => entry.text.trim())])),
-          vocabulary: settings.vocabulary.filter(entry => entry.term.trim()).map(entry => ({ ...entry, notes: '' })),
-        }, fileIds }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: generationSettings(), fileIds }),
       });
       const data = await response.json();
       if (!response.ok) {
@@ -184,12 +187,51 @@ export default function UnderTheHood() {
       }
       setSuggestions(data.criteria);
       setNotices(data.notices || []);
-      setFace('who');
+      setFace((data.faces || emptyFaces)[0] || 'who');
       setMessage('Suggestions are ready. Keep or discard them, edit your criteria, then save to update the worksheets.');
       document.getElementById('hood-criteria')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
     } catch (reason) { setGenerationError(reason instanceof SyntaxError ? 'Could not read the server response. Please try again.' : reason.message); }
     finally { setGenerating(false); }
   }
+
+  // What Generate and Regenerate send: the criteria and vocabulary as they are on the page, blanks left out.
+  function generationSettings() {
+    return {
+      ...settings,
+      criteria: Object.fromEntries(faces.map(name => [name, settings.criteria[name].filter(entry => entry.text.trim())])),
+      vocabulary: settings.vocabulary.filter(entry => entry.term.trim()).map(entry => ({ ...entry, notes: '' })),
+    };
+  }
+
+  // One criterion at a time: Engine 1 suggests one replacement of the same kind; nothing changes until Keep.
+  async function regenerate(entry) {
+    if (locked) return;
+    if (!settings.sourceMaterial.trim() && !fileIds.length) {
+      setGenerationError('Add corpus text or tick the checkbox beside an uploaded file, then regenerate.');
+      return;
+    }
+    setRegenerating(entry.id);
+    setError('');
+    setGenerationError('');
+    try {
+      const response = await fetch('/api/admin/project-settings/regenerate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ settings: generationSettings(), fileIds, face, criterionId: entry.id }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not regenerate this criterion.');
+      setReplacements(current => ({ ...current, [entry.id]: data.suggestion }));
+    } catch (reason) {
+      setError(reason instanceof SyntaxError ? 'Could not read the server response. Please try again.' : reason.message);
+    } finally { setRegenerating(null); }
+  }
+
+  function keepReplacement(entry) {
+    const replacement = replacements[entry.id];
+    changeCriteria(rows => rows.map(row => (row.id === entry.id ? { ...row, text: replacement.text } : row)));
+    discardReplacement(entry.id);
+  }
+  const discardReplacement = id => setReplacements(current => { const next = { ...current }; delete next[id]; return next; });
 
   function keepSuggestions(rows) {
     const existing = settings.criteria[face];
@@ -200,6 +242,8 @@ export default function UnderTheHood() {
     setError('');
   }
 
+  const emptyFaces = settings ? faces.filter(name => !settings.criteria[name].some(entry => entry.text.trim())) : [];
+  const narrativeCourse = courses.find(item => item.id === course)?.settings?.simulationType === 1;
   const reviewNotices = notices.filter(note => /^(Who|What|Where|When|How|Why):/.test(note));
   const entries = settings?.criteria[face] || [];
   const pending = suggestions?.[face] || [];
@@ -257,9 +301,9 @@ export default function UnderTheHood() {
           ) : (
             <>
               <fieldset className="hood-fields" disabled={locked}>
-                <HoodCard title="Corpus-level Data Input">
+                <HoodCard title="Corpus Space">
                   <div className="hood-section-label">01 · Reference material</div>
-                  <h2><label htmlFor="hood-source">Corpus-level Data Input</label></h2>
+                  <h2><label htmlFor="hood-source">Corpus Space</label></h2>
                   <p>Add the texts, dialogue, scene descriptions, or assignment context that the 5W1H criteria should draw on.</p>
                   <textarea id="hood-source" rows={7} maxLength={12000} value={settings.sourceMaterial}
                     onChange={event => {
@@ -288,18 +332,28 @@ export default function UnderTheHood() {
                   }}>Add vocabulary</button>
                   </details>
                 </HoodCard>
+                <HoodCard title="Prompt window" className="hood-prompts" aria-labelledby="hood-prompts">
+                  <div className="hood-section-label">02 · Prompts</div>
+                  <h2 id="hood-prompts">Prompt window</h2>
+                  <p className="hood-help">Instructor-only prompts that go with the Corpus Space. Students never see them. Save settings to keep them.</p>
+                  <label htmlFor="hood-criteria-instructions">For the criteria</label>
+                  <p id="hood-mini-prompt-help" className="hood-help">What the 5W1H criteria should focus on, the language level, or the question style. Used by Generate and Regenerate, for all six worksheets.</p>
+                  <textarea id="hood-criteria-instructions" rows={3} maxLength={4000}
+                    aria-describedby="hood-mini-prompt-help" value={settings.criteriaInstructions}
+                    placeholder="For example: Use A2 German. Focus on the travelers and their journey to Berlin. Keep each question in its correct 5W1H category."
+                    onChange={event => { const criteriaInstructions = event.target.value; change(() => ({ criteriaInstructions })); }} />
+                  <label htmlFor="hood-instructions">{narrativeCourse ? 'For the narrative' : 'For the script and draft'}</label>
+                  <p id="hood-instructions-help" className="hood-help">{narrativeCourse ? 'The language level, tone and grammar for the narrative the Spin writes.' : 'The language level, tone and grammar for Generate Script and the skit the Spin writes.'}</p>
+                  <textarea id="hood-instructions" rows={5} maxLength={4000} aria-describedby="hood-instructions-help" value={settings.adminInstructions}
+                    onChange={event => {
+                      const adminInstructions = event.target.value;
+                      change(() => ({ adminInstructions }));
+                    }} />
+                </HoodCard>
                 <HoodCard title="Generate 5W1H criteria" className="hood-generation" aria-labelledby="hood-generation">
                   <div><h2 id="hood-generation">Generate 5W1H criteria</h2>
-                  <p className="hood-help">Create suggestions from the corpus text, selected files, and your mini prompt. Existing criteria stay in place.</p></div>
-                  <div className="hood-mini-prompt">
-                    <label htmlFor="hood-criteria-instructions">Mini prompt for AI (optional)</label>
-                    <p id="hood-mini-prompt-help" className="hood-help">Tell the AI what to focus on, the language level, or the question style. This prompt guides all six worksheets and is not shown to students.</p>
-                    <textarea id="hood-criteria-instructions" rows={3} maxLength={4000}
-                      aria-describedby="hood-mini-prompt-help" value={settings.criteriaInstructions}
-                      placeholder="For example: Use A2 German. Focus on the travelers and their journey to Berlin. Keep each question in its correct 5W1H category."
-                      onChange={event => { const criteriaInstructions = event.target.value; change(() => ({ criteriaInstructions })); }} />
-                    <p className="hood-help">Your current prompt is used when you click Generate. Save settings to keep it for later.</p>
-                  </div>
+                  <p className="hood-help">Create suggestions from the Corpus Space, the selected files and the prompt for the criteria. Only worksheets with no criteria yet are filled; to change one criterion, use its Regenerate button.</p>
+                  <p className="hood-help" id="hood-generation-fills">{emptyFaces.length ? `Fills: ${emptyFaces.map(faceLabel).join(', ')}` : 'All six worksheets have criteria. Use Regenerate on one criterion, or clear a worksheet to generate it again.'}</p></div>
                   <div className="hood-generation-controls">
                     <label>Questions per worksheet
                       <input type="number" min={0} max={12} value={counts.questions} onChange={event => {
@@ -313,7 +367,7 @@ export default function UnderTheHood() {
                         change(current => ({ generation: { ...current.generation, descriptions } }));
                       }} />
                     </label>
-                    <button type="button" className="hood-primary" disabled={locked} aria-describedby="hood-generation-feedback" onClick={generate}>
+                    <button type="button" className="hood-primary" disabled={locked || !emptyFaces.length} aria-describedby="hood-generation-fills hood-generation-feedback" onClick={generate}>
                       {generating ? 'Generating suggestions…' : 'Generate 5W1H criteria'}
                     </button>
                   </div>
@@ -321,7 +375,7 @@ export default function UnderTheHood() {
                   <div id="hood-generation-feedback" aria-live="polite">
                     {generating && <p role="status" className="hood-help">Reviewing the corpus, generating suggestions, and checking each worksheet’s category…</p>}
                     {generationError && <p role="alert" className="hood-generation-error">{generationError}</p>}
-                    {!generating && !generationError && !settings.sourceMaterial.trim() && !fileIds.length &&
+                    {!generating && !generationError && emptyFaces.length > 0 && !settings.sourceMaterial.trim() && !fileIds.length &&
                       <p className="hood-help">Start with corpus text, or select an uploaded file using its checkbox. Images also need a topic or scene description.</p>}
                   </div>
                   {!validCounts && <p role="alert" className="hood-inline-error">Choose between 1 and 12 questions and descriptive sentences combined.</p>}
@@ -330,7 +384,7 @@ export default function UnderTheHood() {
 
                 <HoodCard title="5W1H Criteria" className="hood-criteria" aria-labelledby="hood-criteria">
                   <div className="hood-card-head">
-                    <div><div className="hood-section-label">02 · Review &amp; edit</div><h2 id="hood-criteria">5W1H Criteria</h2></div>
+                    <div><div className="hood-section-label">03 · Review &amp; edit</div><h2 id="hood-criteria">5W1H Criteria</h2></div>
                     <span className="hood-help">Shared with the six worksheets after saving</span>
                   </div>
                   {suggestions && reviewNotices.length > 0 && <div className="hood-review-notices" role="status">
@@ -378,9 +432,18 @@ export default function UnderTheHood() {
                           Show to students
                         </label>
                         <span className="hood-visibility">{entry.visible ? 'Visible to students' : 'AI only'}</span>
-                        <button type="button" onClick={() => changeCriteria(rows => rows.filter(row => row.id !== entry.id))}
+                        <button type="button" disabled={locked || !entry.text.trim()} onClick={() => regenerate(entry)}
+                          aria-label={`Regenerate ${face} criterion ${index + 1}`}>{regenerating === entry.id ? 'Regenerating…' : 'Regenerate'}</button>
+                        <button type="button" onClick={() => { discardReplacement(entry.id); changeCriteria(rows => rows.filter(row => row.id !== entry.id)); }}
                           aria-label={`Remove ${face} criterion ${index + 1}`}>Remove</button>
                       </div>
+                      {replacements[entry.id] && <div className="hood-suggestion hood-replacement" role="group" aria-label={`Replacement for ${face} criterion ${index + 1}`}>
+                        <span className="hood-suggestion-kind">New {replacements[entry.id].kind === 'question' ? 'question' : 'description'}</span>
+                        <p>{replacements[entry.id].text}</p><div className="hood-actions">
+                          <button type="button" onClick={() => keepReplacement(entry)}>Keep</button>
+                          <button type="button" onClick={() => discardReplacement(entry.id)}>Discard</button>
+                        </div>
+                      </div>}
                     </div>
                   ))}
                   <div className="hood-criteria-actions">
@@ -399,10 +462,10 @@ export default function UnderTheHood() {
                   </button>
                   </div>
                 </HoodCard>
-                <HoodCard title="Prompt Instructions">
-                  <div className="hood-section-label">03 · Prompt language</div>
-                  <h2>Prompt Instructions</h2>
-                  <p className="hood-help">Instructor-only instructions for generated skits. Use the mini prompt above to guide 5W1H criteria generation.</p>
+                <HoodCard title="Skit settings">
+                  <div className="hood-section-label">04 · Skit</div>
+                  <h2>Skit settings</h2>
+                  <p className="hood-help">How many scenes the Spin writes, and the script-first switches. The prompt for the script and draft is in the Prompt window.</p>
                   <label htmlFor="hood-cycle1-scenes">Scenes per Cycle 1 skit</label>
                   <input id="hood-cycle1-scenes" type="number" min={1} max={6} value={settings.cycle1?.sceneCount || 2}
                     onChange={event => { const sceneCount = Number(event.target.value); change(current => ({ cycle1: { language: 'German', requiredFaces: [], ...current.cycle1, sceneCount } })); }} />
@@ -414,13 +477,6 @@ export default function UnderTheHood() {
                     <input id="hood-cycle1-min-lines" type="number" min={0} max={60} value={settings.cycle1?.minScriptLines ?? 2}
                       onChange={event => { const minScriptLines = Math.max(0, Math.min(60, Math.round(Number(event.target.value) || 0))); change(current => ({ cycle1: { language: 'German', sceneCount: 2, requiredFaces: [], ...current.cycle1, minScriptLines } })); }} />
                   </fieldset>
-                  <label htmlFor="hood-instructions">Skit generation instructions</label>
-                  <p className="hood-help">Set the language level, tone, and grammar requirements for generated skits. Your existing generation instructions are preserved here.</p>
-                  <textarea id="hood-instructions" rows={5} maxLength={4000} value={settings.adminInstructions}
-                    onChange={event => {
-                      const adminInstructions = event.target.value;
-                      change(() => ({ adminInstructions }));
-                    }} />
                 </HoodCard>
               </fieldset>
               <div className="hood-actions hood-save">
