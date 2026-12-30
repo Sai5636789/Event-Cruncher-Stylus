@@ -8,6 +8,8 @@ const { recordingContext } = require('./recordingContext');
 const { FACES, hash, validateGenerated, linesOf, recordingDraft, reviseScript, engineMessages } = require('./cycle1Model');
 const { createEngine1, ttsConfig, synthesize } = require('./cycle1Providers');
 const media = require('./cycle1Media');
+const stage = require('./cycle1Stage');
+const { createImageEngine, imageJobs, fitPicture } = require('./cycle1Visuals');
 const SCHEMA = [
 ...require('./worksheetTabs').SCHEMA,
 `CREATE TABLE IF NOT EXISTS recording_tab_drafts (workspace_id INT NOT NULL, context_id CHAR(36) NOT NULL, data JSON NOT NULL, revision INT NOT NULL DEFAULT 0, PRIMARY KEY(workspace_id, context_id), FOREIGN KEY(workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE) ENGINE=InnoDB`,
@@ -24,11 +26,20 @@ const parse = value => typeof value === 'string' ? JSON.parse(value) : value;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 function problem(status, message) { const error = new Error(message); error.status = status; throw error; }
 function installCycle1(app, db, authenticate, loadSettings, protection, options = {}) {
-    const env = options.env || process.env, engine = options.engine || createEngine1(env), speak = options.synthesize || ((text) => synthesize(text, env));
+    const env = options.env || process.env, engine = options.engine || createEngine1(env), speak = options.synthesize || ((text, signal) => synthesize(text, env, signal));
+    const imageEngine = options.imageEngine !== undefined ? options.imageEngine : createImageEngine(env);
     const root = path.resolve(options.storageRoot || env.ECS_CYCLE1_STORAGE || path.join(__dirname, 'data/cycle1'));
     let ready;
-    const ensure = () => ready || (ready = (async () => { for (const sql of SCHEMA) await db.query(sql); await fs.mkdir(root, { recursive: true }); })().catch(error => { ready = null; throw error; }));
-    const location = key => { if (!/^[a-f0-9-]{36}\.(wav|pptx|mp4|png)$/.test(key || '')) problem(500, 'Invalid stored asset.'); return path.join(root, key); };
+    const audioStops = new Map();   // the draft voice line being made for each draft, so Stop can cancel it
+    const ensure = () => ready || (ready = (async () => {
+        for (const sql of SCHEMA) await db.query(sql);
+        await fs.mkdir(root, { recursive: true });
+        // Nothing can still be running from before this server started (there is one server process), so a lock or a
+        // half-made file left by a restart or crash is cleared: the draft is usable at once and the file can be made again.
+        await db.query('UPDATE cycle1_projects SET busy_token = NULL, busy_until = NULL WHERE busy_token IS NOT NULL');
+        await db.query("UPDATE cycle1_assets SET status = 'failed' WHERE status = 'generating'");
+    })().catch(error => { ready = null; throw error; }));
+    const location = key => { if (!/^[a-f0-9-]{36}\.(wav|pptx|mp4|png|jpg)$/.test(key || '')) problem(500, 'Invalid stored asset.'); return path.join(root, key); };
     const route = handler => async (req, res) => { try { await handler(req, res); } catch (error) { console.error('Cycle 1:', error.code || error.name); if (!res.headersSent) res.status(error.status || 503).json({ error: error.status ? error.message : 'Cycle 1 could not finish this step. Your last valid saved draft is unchanged. Please retry.', ...(error.retryable === false ? { retryable: false } : {}) }); } };
     app.use('/api/cycle1', authenticate, (req, res, next) => {
         res.set('Cache-Control', 'no-store');
@@ -56,10 +67,11 @@ function installCycle1(app, db, authenticate, loadSettings, protection, options 
         const config = ttsConfig(env);
         if (!p.current_version) return { project: { id: p.id, title: p.title, version: 0, busy: !!p.busy_token && new Date(p.busy_until) > new Date() }, script: null, audio: [], exports: [], tts: { configured: config.configured, engine: config.engine } };
         const current = await version(p), original = await version(p, current.inputs.originalVersion || 1);
-        const [assets] = await db.execute('SELECT id, version, kind, line_id, source_hash, voice, provider, status, error, created_at FROM cycle1_assets WHERE project_id = ? ORDER BY created_at DESC, id DESC', [p.id]);
+        const [assets] = await db.execute('SELECT id, version, kind, line_id, source_hash, voice, provider, status, storage_key, error, created_at FROM cycle1_assets WHERE project_id = ? ORDER BY created_at DESC, id DESC', [p.id]);
+        const deck = deckState(p, current, assets);
         return { project: { id: p.id, title: p.title, version: p.current_version, reviewedVersion: p.reviewed_version, busy: !!p.busy_token && new Date(p.busy_until) > new Date() }, script: current.script, original: original.script, editorId: current.editor_id, editedAt: current.created_at,
             audio: linesOf(current.script).map(line => { const voice = voiceFor(current.script, line), sourceHash = audioHash(line, voice); const matches = assets.filter(a => a.kind === 'audio' && a.line_id === line.id && a.source_hash === sourceHash); const found = matches.find(a => a.status === 'ready') || matches[0]; return { lineId: line.id, voice, status: found?.status || 'missing', assetId: found?.status === 'ready' ? found.id : null, error: found?.error || null }; }),
-            exports: assets.filter(a => a.kind === 'pptx' || a.kind === 'mp4'), tts: { configured: config.configured, engine: config.engine } };
+            exports: assets.filter(a => a.kind === 'pptx' || a.kind === 'mp4').map(({ storage_key, ...a }) => a), build: deck.view, tts: { configured: config.configured, engine: config.engine } };
     }
     async function acquire(p) {
         const token = randomUUID();
@@ -92,10 +104,87 @@ function installCycle1(app, db, authenticate, loadSettings, protection, options 
     }
     async function putAsset(p, kind, sourceHash, extra = {}) {
         const id = randomUUID();
-        await db.execute('INSERT INTO cycle1_assets (id, project_id, version, kind, line_id, source_hash, voice, provider, status, metadata) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [id, p.id, p.current_version, kind, extra.lineId || null, sourceHash, extra.voice || null, kind === 'audio' ? 'chatterbox' : 'backend', 'generating', JSON.stringify(extra.metadata || {})]); return id;
+        await db.execute('INSERT INTO cycle1_assets (id, project_id, version, kind, line_id, source_hash, voice, provider, status, metadata) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [id, p.id, p.current_version, kind, extra.lineId || null, sourceHash, extra.voice || null, extra.provider || (kind === 'audio' ? 'chatterbox' : 'backend'), 'generating', JSON.stringify(extra.metadata || {})]); return id;
     }
     async function finishAsset(id, key) { await db.execute("UPDATE cycle1_assets SET status = 'ready', storage_key = ?, error = NULL WHERE id = ?", [key, id]); }
     async function failAsset(id) { await db.execute("UPDATE cycle1_assets SET status = 'failed', error = 'This step failed. Retry from the saved script.' WHERE id = ?", [id]); }
+
+    // ---------- The skit deck: slides with speech panels, avatars and thought bubbles (see cycle1Stage) ----------
+    // Everything is cached by what it is made from, so an unchanged slide, picture or clip is never made twice.
+    const IMAGE_FIT = 'fit-3';     // change when fitPicture changes, so saved pictures are made again
+    const imageHash = job => hash(JSON.stringify(['image', job.role, job.prompt, imageEngine?.model || '', IMAGE_FIT]));
+    function deckState(p, current, assets, retry = false) {
+        const script = current.script, slides = stage.plan(script), voice = voiceFor(), config = ttsConfig(env);
+        const jobs = imageEngine ? imageJobs(script).map(job => ({ ...job, hash: imageHash(job) })) : [];
+        const byOwner = new Map(jobs.map(job => [job.owner, job]));
+        const latest = (kind, sourceHash, lineId) => { const rows = assets.filter(a => a.kind === kind && a.source_hash === sourceHash && (lineId === undefined || a.line_id === lineId)); return rows.find(a => a.status === 'ready') || rows[0] || null; };
+        const image = owner => { const job = byOwner.get(owner); return job ? latest('image', job.hash) : null; };
+        const studentImage = sceneId => { const scene = script.scenes.find(s => s.id === sceneId); const ref = scene?.imageIds?.[0] && (current.inputs.imageRefs || []).find(r => r.id === scene.imageIds[0]); return ref?.storageKey || null; };
+        const ownersOf = slide => slide.kind === 'title' ? slide.stage.map(id => 'speaker:' + id) : ['scene:' + slide.sceneId, ...slide.stage.map(id => 'speaker:' + id), ...(slide.kind === 'line' && slide.hasPicture ? ['line:' + slide.lineId] : [])];
+        const used = owner => { const a = image(owner); if (a?.status === 'ready') return a.id; const student = owner.startsWith('scene:') && studentImage(owner.slice(6)); return student ? 'student:' + student : 'drawn'; };
+        const rows = slides.map(slide => {
+            const text = stage.spokenText(slide), audioKey = text ? audioHash({ text }, voice) : null, scene = script.scenes.find(s => s.id === slide.sceneId);
+            const cast = script.cast.filter(s => slide.stage.includes(s.id)).map(s => [s.id, s.name, s.gender || '', s.look || '']);
+            const pictureHash = hash(JSON.stringify([stage.RENDER, slide, cast, scene ? [scene.background || '', scene.setting] : null, ownersOf(slide).map(used)]));
+            return { slide, text, audioKey, audio: text ? latest('audio', audioKey, slide.key) : null, owners: ownersOf(slide), pictureHash, picture: latest('slide', pictureHash, slide.key) };
+        });
+        const pictures = [...new Set(rows.flatMap(r => r.owners.map(used)))].sort();
+        const pptxHash = hash(JSON.stringify(['deck', p.current_version, stage.RENDER, pictures]));
+        const mp4Hash = hash(JSON.stringify(['video', p.current_version, stage.RENDER, pictures, rows.map(r => r.audio?.status === 'ready' ? r.audio.id : null)]));
+        const pptx = latest('pptx', pptxHash), mp4 = latest('mp4', mp4Hash), ready = a => a?.status === 'ready';
+        const linesWithoutAudio = rows.filter(r => r.slide.kind === 'line' && !ready(r.audio)).length;
+        // The next thing to make once the skit is approved: every slide, in order, with its pictures, then the PowerPoint
+        // (it has no voice). The draft voices and the MP4 are not part of the build for now.
+        const fresh = a => !a || (retry && a.status === 'failed');
+        function next() {
+            for (const row of rows) {
+                for (const owner of row.owners) { const job = byOwner.get(owner); if (job && fresh(image(owner))) return { type: 'image', job }; }
+                if (!ready(row.picture)) return { type: 'picture', row };
+            }
+            if (!ready(pptx)) return { type: 'pptx' };
+            return null;
+        }
+        const art = stage.createArt(script, async owner => {
+            const a = image(owner); if (ready(a)) return fs.readFile(location(a.storage_key));
+            const student = owner.startsWith('scene:') && studentImage(owner.slice(6));
+            return student ? fitPicture(await fs.readFile(location(student)), 'wide') : null;
+        });
+        const view = { total: rows.length, ready: rows.filter(r => ready(r.picture)).length,
+            slides: rows.map(r => ({ key: r.slide.key, kind: r.slide.kind, lineId: r.slide.lineId || null, picture: ready(r.picture) ? r.picture.id : null, audio: ready(r.audio) ? r.audio.id : null, speaks: !!r.text, chars: r.text.length, walkIn: r.slide.entering.length > 0 })),
+            images: { configured: !!imageEngine, pending: jobs.filter(j => !image(j.owner)).length, failed: jobs.filter(j => image(j.owner)?.status === 'failed').length },
+            speech: config.configured, linesWithoutAudio, pptx: ready(pptx) ? pptx.id : null, mp4: ready(mp4) ? mp4.id : null, done: !next() };
+        return { rows, view, next, art, pptxHash, mp4Hash, script };
+    }
+    async function loadDeck(p, current, retry) {
+        const [assets] = await db.execute('SELECT id, version, kind, line_id, source_hash, voice, status, storage_key FROM cycle1_assets WHERE project_id = ? ORDER BY created_at DESC, id DESC', [p.id]);
+        return deckState(p, current, assets, retry);
+    }
+    async function makePptx(p, deck) {
+        const id = await putAsset(p, 'pptx', deck.pptxHash, { metadata: { render: stage.RENDER } }), key = id + '.pptx';
+        try { await stage.exportPptx(deck.script, p.current_version, location(key), deck.art); await finishAsset(id, key); }
+        catch (error) { await failAsset(id); throw error; }
+    }
+    async function makeMp4(p, deck) {
+        const id = await putAsset(p, 'mp4', deck.mp4Hash, { metadata: { audioAssetIds: deck.rows.map(r => r.audio?.status === 'ready' ? r.audio.id : null).filter(Boolean) } }), key = id + '.mp4';
+        const clips = new Map(deck.rows.filter(r => r.audio?.status === 'ready').map(r => [r.slide.key, location(r.audio.storage_key)]));
+        const work = await fs.mkdtemp(path.join(root, 'encode-'));
+        try { await stage.exportMp4(deck.script, location(key), { art: deck.art, audioFor: async slide => clips.get(slide.key) || null, duration: media.duration, run: media.run, work }); await finishAsset(id, key); }
+        catch (error) { await failAsset(id); throw error; }
+        finally { await fs.rm(work, { recursive: true, force: true }); }
+    }
+    // One step of the deck. Pictures from the image service and draft voices can fail without stopping the deck:
+    // the slide then uses a drawn picture, or no voice, and "retry" tries them again.
+    async function deckStep(p, deck, action, signal) {
+        if (action.type === 'image') {
+            const id = await putAsset(p, 'image', action.job.hash, { provider: imageEngine.model, metadata: { role: action.job.role, owner: action.job.owner } });
+            try { const key = id + (action.job.shape === 'wide' ? '.jpg' : '.png'); await fs.writeFile(location(key), await imageEngine.generate(action.job, signal)); await finishAsset(id, key); }
+            catch (error) { console.error('Cycle 1 image:', error.message); await failAsset(id); }
+        } else if (action.type === 'picture') {
+            const id = await putAsset(p, 'slide', action.row.pictureHash, { lineId: action.row.slide.key }), key = id + '.jpg';
+            try { await fs.writeFile(location(key), await stage.slidePicture(action.row.slide, deck.script, deck.art)); await finishAsset(id, key); }
+            catch (error) { await failAsset(id); throw error; }
+        } else if (action.type === 'pptx') await makePptx(p, deck);
+    }
     async function collectInputs(req, p, settings) {
         const [answers] = await db.execute('SELECT face, answer, short_description, long_description FROM worksheet_tab_answers WHERE workspace_id = ? AND context_id = ?', [req.workspaceUser, req.recordingContext]);
         const worksheets = Object.fromEntries(FACES.map(face => [face, answers.find(a => a.face === face)?.answer || '']));
@@ -204,7 +293,8 @@ function installCycle1(app, db, authenticate, loadSettings, protection, options 
             } else await db.execute("INSERT INTO cycle1_operations (workspace_id, request_id, project_id, state) VALUES (?, ?, ?, 'running')", [req.workspaceUser, key, p.id]);
             operationClaimed = true;
             const config = await loadSettings(req); inputs = await collectInputs(req, p, config.settings);
-            const messages = engineMessages(config.settings, inputs), signal = AbortSignal.any([AbortSignal.timeout(150000), ...(req.aiSignal ? [req.aiSignal] : [])]);
+            const previous = p.current_version > 0 ? (await version(p)).script : null;
+            const messages = engineMessages(config.settings, inputs, previous), signal = AbortSignal.any([AbortSignal.timeout(150000), ...(req.aiSignal ? [req.aiSignal] : [])]);
             let script;
             for (let attempt = 0; attempt < 2; attempt++) {
                 try {
@@ -257,47 +347,69 @@ function installCycle1(app, db, authenticate, loadSettings, protection, options 
     app.post('/api/cycle1/projects/:projectId/audio/:lineId', recordingContext, ...(protection?.upload || []), route(async (req, res) => {
         const p = await project(req); if (req.body.version !== p.current_version) problem(409, 'Reopen the current script before generating audio.');
         const token = await acquire(p); let id;
+        // Stop generating draft audio stops the voice request and frees the draft: through the stop route below, or when
+        // the request is closed (a proxy in between may not pass that on, so the client calls the stop route too).
+        const stop = new AbortController(); res.on('close', () => { if (!res.writableFinished) stop.abort(); });
+        audioStops.set(p.id, stop);
         try {
             const current = await version(p), line = linesOf(current.script).find(l => l.id === req.params.lineId); if (!line) problem(404, 'Dialogue line not found.');
             const voice = voiceFor(current.script, line), sourceHash = audioHash(line, voice);
             const [previous] = await db.execute("SELECT id FROM cycle1_assets WHERE project_id = ? AND kind = 'audio' AND line_id = ? AND source_hash = ? AND status = 'ready' LIMIT 1", [p.id, line.id, sourceHash]);
             if (!previous.length) {
                 id = await putAsset(p, 'audio', sourceHash, { lineId: line.id, voice, metadata: { text: line.text } });
-                const key = id + '.wav'; await fs.writeFile(location(key), await speak(line.text, voice)); await media.duration(location(key)); await finishAsset(id, key);
+                const key = id + '.wav'; await fs.writeFile(location(key), await speak(line.text, stop.signal)); await media.duration(location(key)); await finishAsset(id, key);
             }
-        } catch (error) { if (id) await failAsset(id); throw error; } finally { await release(p.id, token); }
+        } catch (error) { if (id) await failAsset(id); throw error; } finally { if (audioStops.get(p.id) === stop) audioStops.delete(p.id); await release(p.id, token); }
+        res.json(await summary(await project(req)));
+    }));
+    app.post('/api/cycle1/projects/:projectId/audio-stop', recordingContext, route(async (req, res) => {
+        const p = await project(req), stop = audioStops.get(p.id);
+        stop?.abort(); res.json({ stopped: !!stop });
+    }));
+    // Builds the skit deck a little at a time, right after Spin: the browser calls this again and again and plays each
+    // slide as soon as it is ready. One slow step (a picture, a voice or the MP4) per call, plus any quick slides.
+    app.post('/api/cycle1/projects/:projectId/build', recordingContext, ...(protection?.upload || []), route(async (req, res) => {
+        const p = await project(req);
+        if (req.body.version !== p.current_version) problem(409, 'This draft has changed. Reopen it before building its slides.');
+        if (p.reviewed_version !== p.current_version) problem(409, 'Approve the skit before making its PowerPoint.');
+        const token = await acquire(p), started = Date.now(), signal = AbortSignal.timeout(170000);
+        try {
+            const current = await version(p);
+            let slow = false, retry = req.body.retry === true;
+            for (;;) {
+                const deck = await loadDeck(p, current, retry), action = deck.next();
+                if (!action) break;
+                const isSlow = action.type === 'image';
+                if (isSlow && slow) break;
+                await deckStep(p, deck, action, signal);
+                if (isSlow) slow = true;
+                retry = false;
+                if (Date.now() - started > 20000) break;
+            }
+        } finally { await release(p.id, token); }
         res.json(await summary(await project(req)));
     }));
     app.post('/api/cycle1/projects/:projectId/exports', recordingContext, ...(protection?.upload || []), route(async (req, res) => {
         const p = await project(req), kind = req.body.format;
         if (!['pptx', 'mp4'].includes(kind)) problem(400, 'Choose PowerPoint or MP4.');
         if (req.body.version !== p.current_version) problem(409, 'Reopen the current script before exporting.');
-        const token = await acquire(p); let assetId, work;
+        if (p.reviewed_version !== p.current_version) problem(409, 'Approve the skit before exporting it.');
+        const token = await acquire(p);
         try {
-            const current = await version(p), state = await summary(p), clips = new Map(), used = [];
-            if (kind === 'mp4') {
-                const missing = state.audio.filter(row => row.status !== 'ready');
-                if (missing.length) problem(409, `Generate current audio for ${missing.length} dialogue line(s) before MP4 export.`);
-                for (const row of state.audio) { const [assets] = await db.execute("SELECT storage_key FROM cycle1_assets WHERE id = ? AND project_id = ? AND status = 'ready'", [row.assetId, p.id]); clips.set(row.lineId, location(assets[0].storage_key)); used.push(row.assetId); }
-            }
-            const sourceHash = hash(JSON.stringify([p.current_version, kind, used]));
-            const [cached] = await db.execute("SELECT id FROM cycle1_assets WHERE project_id = ? AND kind = ? AND source_hash = ? AND status = 'ready' LIMIT 1", [p.id, kind, sourceHash]);
-            if (!cached.length) {
-                assetId = await putAsset(p, kind, sourceHash, { metadata: { audioAssetIds: used } }); const key = assetId + '.' + kind;
-                const imageFor = async id => { const ref = current.inputs.imageRefs.find(r => r.id === id); return ref ? fs.readFile(location(ref.storageKey)) : null; };
-                if (kind === 'pptx') await media.exportPptx(current.script, p.current_version, location(key), imageFor);
-                else { work = await fs.mkdtemp(path.join(root, 'encode-')); await media.exportMp4(current.script, p.current_version, location(key), clips, imageFor, work); }
-                await finishAsset(assetId, key);
-            }
-        } catch (error) { if (assetId) await failAsset(assetId); throw error; } finally { if (work) await fs.rm(work, { recursive: true, force: true }); await release(p.id, token); }
+            const deck = await loadDeck(p, await version(p));
+            if (kind === 'mp4' && deck.view.linesWithoutAudio) problem(409, `Generate current audio for ${deck.view.linesWithoutAudio} dialogue line(s) before MP4 export.`);
+            if (!deck.view[kind]) await (kind === 'pptx' ? makePptx(p, deck) : makeMp4(p, deck));
+        } finally { await release(p.id, token); }
         res.json(await summary(await project(req)));
     }));
     app.get('/api/cycle1/projects/:projectId/assets/:assetId', route(async (req, res) => {
         const p = await project(req); if (!UUID.test(req.params.assetId || '')) problem(404, 'Asset not found.');
         const [rows] = await db.execute("SELECT kind, version, storage_key FROM cycle1_assets WHERE id = ? AND project_id = ? AND status = 'ready'", [req.params.assetId, p.id]);
         if (!rows.length) problem(404, 'Asset not found.'); const asset = rows[0];
-        res.set('X-Content-Type-Options', 'nosniff'); res.type({ audio: 'audio/wav', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', mp4: 'video/mp4' }[asset.kind]);
-        res.set('Content-Disposition', `${asset.kind === 'audio' || req.query.preview === '1' ? 'inline' : 'attachment'}; filename="cycle1-v${asset.version}.${asset.kind === 'audio' ? 'wav' : asset.kind}"`);
+        if (!['audio', 'pptx', 'mp4', 'slide'].includes(asset.kind)) problem(404, 'Asset not found.');
+        res.set('X-Content-Type-Options', 'nosniff'); res.type({ audio: 'audio/wav', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', mp4: 'video/mp4', slide: 'image/jpeg' }[asset.kind]);
+        const extension = { audio: 'wav', slide: 'jpg' }[asset.kind] || asset.kind;
+        res.set('Content-Disposition', `${['audio', 'slide'].includes(asset.kind) || req.query.preview === '1' ? 'inline' : 'attachment'}; filename="cycle1-v${asset.version}.${extension}"`);
         res.sendFile(location(asset.storage_key));
     }));
     app.get('/api/cycle1/projects/:projectId/history', route(async (req, res) => {

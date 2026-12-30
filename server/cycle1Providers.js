@@ -34,15 +34,19 @@ function ttsConfig(env = process.env) {
     const baseURL = (env.TTS_BASE_URL || 'http://tts:8000/v1').replace(/\/+$/, '');
     return { configured: !!baseURL, baseURL, apiKey: env.TTS_API_KEY || '', voice: 'default', model: 'chatterbox', language: 'de', engine: 'Chatterbox', settings: env.ECS_SPEECH_VOICE || VOICE_SETTINGS };
 }
-async function synthesize(text, env = process.env) {
+// `signal` stops the request when the student stops the draft audio.
+async function synthesize(text, env = process.env, signal) {
     const config = ttsConfig(env);
     const base = new URL(config.baseURL + '/');
     if (!['https:', 'http:'].includes(base.protocol) || base.username || base.password || base.search || base.hash) throw new Error('Invalid TTS_BASE_URL.');
     let response;
     try {
         // The first request after a start also loads the model, which can take a minute on a CPU.
-        response = await fetch(new URL('audio/speech', base), { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(240000), headers: { 'Content-Type': 'application/json', ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}) }, body: JSON.stringify({ model: config.model, input: text, voice: config.voice, response_format: 'wav', lang_code: config.language }) });
-    } catch { throw audioError('The speech service is not reachable. Check that the tts container is running, then retry.', 'TTS_UNREACHABLE'); }
+        response = await fetch(new URL('audio/speech', base), { method: 'POST', redirect: 'error', signal: AbortSignal.any([AbortSignal.timeout(240000), ...(signal ? [signal] : [])]), headers: { 'Content-Type': 'application/json', ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}) }, body: JSON.stringify({ model: config.model, input: text, voice: config.voice, response_format: 'wav', lang_code: config.language }) });
+    } catch (error) {
+        if (signal?.aborted) throw audioError('Draft audio was stopped.', 'TTS_STOPPED', false);
+        if (error?.name === 'TimeoutError') throw audioError('The speech service took longer than 4 minutes for this line. Retry, or shorten the line.', 'TTS_TIMEOUT');
+        throw audioError('The speech service is not reachable. Check that the tts container is running, then retry.', 'TTS_UNREACHABLE'); }
     if (!response.ok) {
         // Do not expose the service body: it can contain request text.
         if (response.status === 401) throw audioError('The speech service rejected the API key (HTTP 401). Check TTS_API_KEY.', 'TTS_AUTH', false);

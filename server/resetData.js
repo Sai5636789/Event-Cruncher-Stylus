@@ -36,7 +36,7 @@ function installResetData(app, db, authenticate, options = {}) {
             const [versions] = await db.execute(`SELECT JSON_EXTRACT(v.inputs, '$.imageRefs') AS refs FROM cycle1_versions v JOIN cycle1_projects p ON p.id = v.project_id${where}`, params);
             for (const row of versions) for (const ref of parse(row.refs) || []) if (ref?.storageKey) keys.add(ref.storageKey);
         } catch (error) { missing(error); }
-        return [...keys].filter(key => /^[a-f0-9-]{36}\.(wav|pptx|mp4|png)$/.test(key));
+        return [...keys].filter(key => /^[a-f0-9-]{36}\.(wav|pptx|mp4|png|jpg)$/.test(key));
     }
     async function busy(account) {
         try {

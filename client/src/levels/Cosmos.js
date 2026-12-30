@@ -436,7 +436,7 @@ const Cosmos = () => {
     fetch('/api/workspace/guidance').then(r => r.ok ? r.json() : null).then(d => { if (d && Array.isArray(d.requiredFaces)) setRequiredFaces(d.requiredFaces); }).catch(() => {});
   }, []);
   const [cycle1Busy, setCycle1Busy] = useState(false);
-  const [cycle1Draft, setCycle1Draft] = useState({ hasDraft: false, missingAudio: 0, running: false });
+  const [cycle1Draft, setCycle1Draft] = useState({ hasDraft: false, approved: false, running: false });
   const [faceTexts, setFaceTexts] = useState({});
   const [inputText, setInputText] = useState("");
   const [faceFiles, setFaceFiles] = useState({});
@@ -2995,28 +2995,11 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
         <span className="ecs-tool-caption">Spin</span>
       </button>
 
-      <button type="button" className="ecs-pptx-tool" aria-label="Create PowerPoint" title={cycle1Draft.hasDraft ? 'Create PowerPoint from the saved skit' : 'Generate a skit with the atom button first'} disabled={cycle1Busy || cycle1Draft.running || !cycle1Draft.hasDraft} onClick={() => cycle1Ref.current?.exportFile('pptx')}>
+      {/* The PowerPoint button appears once the skit is approved in the skit workspace. The MP4 comes back later. */}
+      {cycle1Draft.approved && <button type="button" className="ecs-pptx-tool" aria-label="Create PowerPoint" title="Create the PowerPoint of the approved skit" disabled={cycle1Busy || cycle1Draft.running} onClick={() => cycle1Ref.current?.createPowerPoint()}>
         <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M7 2h8l5 5v15H7z"/><path d="M15 2v6h5"/><rect x="2" y="8" width="11" height="11" rx="2" fill="white"/><path d="M6 16v-5h2a1.5 1.5 0 0 1 0 3H6"/></svg>
         <span className="ecs-tool-caption">PPTX</span>
-      </button>
-
-      {/* Video Button */}
-      <button
-        onClick={() => cycle1Ref.current?.exportFile('mp4')}
-        disabled={cycle1Busy || cycle1Draft.running || !cycle1Draft.hasDraft}
-        aria-label="Create MP4"
-        title={!cycle1Draft.hasDraft ? 'Generate a skit with the atom button first' : cycle1Draft.missingAudio ? `MP4 — generate audio for ${cycle1Draft.missingAudio} remaining lines first` : 'Create MP4 from the saved skit and audio'}
-      >
-        {cycle1Busy || cycle1Draft.running ? (
-          <span style={{ color: '#222', fontSize: '0.7rem', fontWeight: 700 }}>...</span>
-        ) : (
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-            <rect x="2" y="4" width="20" height="16" rx="1.5" stroke="white" strokeWidth="2"/>
-            <polygon points="9.5,8.5 9.5,15.5 16.5,12" fill="white"/>
-          </svg>
-        )}
-        <span className="ecs-tool-caption">MP4</span>
-      </button>
+      </button>}
 
       {/* Share Simulation Button */}
       {username && (
