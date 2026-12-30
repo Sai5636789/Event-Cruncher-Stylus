@@ -19,6 +19,7 @@ const OWNED = [
     ['ecs_entries', 'workspace_id'],               // the tagged entries of each Rule ON draft
     ['engine2_overrides', 'workspace_id'],         // the student's own changes to Engine 2's findings
     ['engine2_results', 'workspace_id'],            // the last worksheet check of each draft
+    ['draft_activity', 'workspace_id'],             // the full log of each draft (item 6)
     ['workspace_drafts', 'workspace_id'],
 ];
 const parse = value => typeof value === 'string' ? JSON.parse(value) : value;

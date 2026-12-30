@@ -1,4 +1,5 @@
 const { recordingContext } = require('./recordingContext');
+const { activityFor, changedLines } = require('./activityLog');
 const { refuseWhenLocked } = require('./facesLock');   // the Speech Acts are part of the What? face, locked after the first Spin
 const { speechActsText } = require('./speechActsText');
 const { createHash, randomBytes } = require('node:crypto');
@@ -116,7 +117,9 @@ function installSpeechActs(app, db, workspaceAuth, speak = require('./cycle1Prov
                 ? JSON.parse(rows[0].snapshot) : rows[0].snapshot;
             await connection.execute('DELETE FROM speech_act_transfers WHERE token_hash = ?', [key]);
             await connection.commit();
-            res.json({ imported: true, userId: req.speechActsUser, whatText: speechActsText(snapshot) });
+            const whatText = speechActsText(snapshot);
+            await activityFor(db).record({ workspaceId: req.speechActsUser, contextId: req.recordingContext, actorId: req.speechActsUser, area: 'script', action: 'acts-imported', label: 'Speech Acts', after: whatText });
+            res.json({ imported: true, userId: req.speechActsUser, whatText });
         } catch (error) {
             if (connection) await connection.rollback().catch(() => {});
             next(error);
@@ -130,9 +133,14 @@ function installSpeechActs(app, db, workspaceAuth, speak = require('./cycle1Prov
         if (!snapshot) return res.status(400).json({ error: 'Invalid script dialogue.' });
         try {
             await ensureSchema();
+            const [old] = await db.execute('SELECT snapshot FROM recording_tab_previews WHERE workspace_id = ? AND context_id = ?', [req.speechActsUser, req.recordingContext]);
+            const previous = old[0]?.snapshot, before = previous ? speechActsText(typeof previous === 'string' ? JSON.parse(previous) : previous) : '';
             await db.execute(`INSERT INTO recording_tab_previews (workspace_id, context_id, snapshot) VALUES (?, ?, ?)
                 ON DUPLICATE KEY UPDATE snapshot = VALUES(snapshot)`,
                 [req.speechActsUser, req.recordingContext, JSON.stringify(snapshot)]);
+            const after = speechActsText(snapshot);
+            if (before !== after) await activityFor(db).record({ workspaceId: req.speechActsUser, contextId: req.recordingContext, actorId: req.speechActsUser,
+                area: 'script', action: 'acts-saved', label: 'Speech Acts', before, after, noteFor: (a, b) => `${changedLines(a, b)} line(s) changed`, merge: 'acts-preview' });
             res.json({ saved: true });
         } catch (error) { next(error); }
     });

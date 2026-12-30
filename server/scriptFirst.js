@@ -1,4 +1,5 @@
 const { createHash, randomUUID } = require('node:crypto');
+const { activityFor, actsText } = require('./activityLog');
 const { recordingContext } = require('./recordingContext');
 const { refuseWhenLocked, requireAllFaces, lockedBy, LOCKED_MESSAGE, FACES } = require('./facesLock');
 const { notGermanFaces } = require('./topicMatch');
@@ -114,6 +115,7 @@ function installScriptFirst(app, db, { authenticate, loadSettings, assignmentFor
         const config = await instructor(req), { scriptId, acts } = await working(req), script = compile(acts, config);
         if (!script.ready) return res.status(422).json({ error: script.problems[0], problems: script.problems });
         await saveBuilt(req, scriptId, script);
+        await activityFor(db).fromRequest(req, { area: 'script', action: 'built', label: 'Script', after: script.lines.map(line => `${line.speaker}: ${line.text}`).join('\n'), note: `${script.lines.length} lines` });
         res.json(await present(req));
     }));
 
@@ -131,6 +133,7 @@ function installScriptFirst(app, db, { authenticate, loadSettings, assignmentFor
             const [answers] = await db.execute('SELECT face, answer FROM worksheet_tab_answers WHERE workspace_id = ? AND context_id = ?', [req.workspaceUser, req.recordingContext]);
             const worksheets = Object.fromEntries(FACES.map(face => [face, answers.find(row => row.face === face)?.answer || '']));
             const { acts } = await working(req);
+            const replaced = actsText(acts);
             const messages = scriptMessages(settings, worksheets, acts, config);
             const signal = AbortSignal.any([AbortSignal.timeout(150000), ...(req.aiSignal ? [req.aiSignal] : [])]);
             let lines;
@@ -156,6 +159,7 @@ function installScriptFirst(app, db, { authenticate, loadSettings, assignmentFor
                 [JSON.stringify(speechActs), JSON.stringify(speechActs), req.workspaceUser, req.recordingContext]);
             const current = await working(req), script = compile(current.acts, config);
             if (script.ready) await saveBuilt(req, current.scriptId, script);
+            await activityFor(db).fromRequest(req, { area: 'script', action: 'generated', label: 'Generate Script', before: replaced || null, after: actsText(speechActs), note: `${lines.length} lines` });
             res.json({ ...(await present(req)), generated: lines.length });
         } finally { writing.delete(owner); }
     }));
@@ -170,6 +174,7 @@ function installScriptFirst(app, db, { authenticate, loadSettings, assignmentFor
             if (!current.built) return res.status(409).json({ error: 'Build the script from your Speech Acts first.' });
             await db.execute('UPDATE skit_script_state SET complete_at = CURRENT_TIMESTAMP WHERE workspace_id = ? AND context_id = ? AND script_hash = ?', [req.workspaceUser, req.recordingContext, script.hash]);
         } else await db.execute('UPDATE skit_script_state SET complete_at = NULL WHERE workspace_id = ? AND context_id = ?', [req.workspaceUser, req.recordingContext]);
+        await activityFor(db).fromRequest(req, { area: 'script', action: complete ? 'complete' : 'reopen', label: 'Script', note: complete ? `${script.lines.length} lines` : null });
         res.json(await present(req));
     }));
 

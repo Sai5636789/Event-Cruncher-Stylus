@@ -1,4 +1,5 @@
 // Simulation type 1, Narrative with Visualizations: the students' six faces become a written narrative with pictures,
+const { activityFor } = require('./activityLog');
 // handed in as Word and PDF. One narrative per draft (worksheet tab). The flow follows the skit's:
 //   Spin (Engine 1 writes it) → the student reads and edits it (every save is a version, every change is logged)
 //   → Approve → Make Word and PDF (the pictures are made first, one per call, then both files) → download.
@@ -266,6 +267,7 @@ function installNarrative(app, db, { authenticate, loadSettings, protection, ass
                     const id = await putAsset(p, kind, made.docHash(kind)), key = `${id}.${kind}`;
                     try { await fs.writeFile(location(key), await make(v.narrative, files, meta)); await finish(id, key); }
                     catch (error) { await failed(id); throw error; }
+                    await activityFor(db).fromRequest(req, { area: 'files', action: kind, label: v.narrative.title, version: p.current_version });
                 }
             }
         } finally { await release(p.id, token); }
@@ -334,6 +336,8 @@ function installNarrative(app, db, { authenticate, loadSettings, protection, ass
             const [result] = await db.execute('DELETE FROM narrative_projects WHERE id = ? AND busy_token = ?', [p.id, token]);
             if (!result.affectedRows) problem(409, 'The narrative changed before it could be cleared.');
             for (const key of keys) await fs.unlink(path.join(root, key)).catch(() => {});
+            // The narrative's own log goes with it; this entry stays in the draft's full log, so the history shows it was cleared.
+            await activityFor(db).fromRequest(req, { area: 'draft', action: 'cleared', label: p.title || null, before: `${p.current_version} version${p.current_version === 1 ? '' : 's'}`, note: 'narrative' });
             res.json({ cleared: 1 });
         } finally { await release(p.id, token); }
     }));

@@ -30,3 +30,48 @@ export function versionSummary(actions = {}) {
 }
 
 export const when = value => new Date(value).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+
+// The full log of a draft (item 6): its own entries (kind 'activity') and the skit's or narrative's log in one list.
+export const AREAS = [['faces', 'Faces'], ['script', 'Script'], ['draft', 'Draft'], ['report', 'Report'], ['recordings', 'Recordings'], ['files', 'Files']];
+export const AREA_LABEL = Object.fromEntries(AREAS);
+const VERDICT = { done: 'done', partial: 'partly', missing: 'missing', wrong: 'wrong' };
+const quote = text => `“${text}”`;
+// One line for an entry; a long before or after text (a face answer, the Speech Acts) is shown under it by the caller.
+export function describeActivity(entry) {
+  const face = entry.label || '';
+  switch (entry.action) {
+    case 'answer': return `${face} answer changed`;
+    case 'short-description': return `${face} short description changed`;
+    case 'long-description': return `${face} long description changed`;
+    case 'clear': return 'Cleared the answers and attachments of all faces';
+    case 'file-added': return `${face} attached ${quote(entry.after)}`;
+    case 'file-removed': return `${face} removed ${quote(entry.before)}`;
+    case 'description-file-added': return `${face} description file attached ${quote(entry.after)}`;
+    case 'description-file-removed': return `${face} description file removed ${quote(entry.before)}`;
+    case 'acts-imported': return 'Speech Acts imported';
+    case 'acts-saved': return `${entry.label || 'Speech Acts'} saved${entry.note ? ` (${entry.note})` : ''}`;
+    case 'generated': return `Generate Script wrote ${entry.note || 'the script'}${entry.before ? ', replacing the Speech Acts' : ''}`;
+    case 'built': return `Script built from the Speech Acts (${entry.note})`;
+    case 'complete': return `Marked the script complete${entry.note ? ` (${entry.note})` : ''}`;
+    case 'reopen': return 'Reopened the script';
+    case 'checked': return `Engine 2 checked the worksheets: ${entry.note}${entry.after ? ` · ${entry.after}` : ''}`;
+    case 'verdict': return `Changed Engine 2's verdict on ${quote(entry.label)}: ${VERDICT[entry.before] || entry.before} → ${VERDICT[entry.after] || entry.after}${entry.note ? `. Reason: ${entry.note}` : ''}`;
+    case 'verdict-reset': return `Went back to Engine 2's verdict on ${quote(entry.label)} (${VERDICT[entry.after] || entry.after})`;
+    case 'recorded': return `Recorded ${quote(entry.label)} (${entry.note})`;
+    case 'take-chosen': return `Chose another take of ${quote(entry.label)} (${entry.note})`;
+    case 'take-deleted': return `Deleted a take of ${quote(entry.label)} (${entry.note})`;
+    case 'pptx': return `Made the PowerPoint${entry.label ? ` of ${quote(entry.label)}` : ''}`;
+    case 'mp4': return `Made the MP4 video${entry.note ? ` ${entry.note}` : ''}`;
+    case 'docx': return 'Made the Word file';
+    case 'pdf': return 'Made the PDF';
+    case 'cleared': return `Cleared the ${entry.note === 'narrative' ? 'narrative' : 'skit'}${entry.label ? ` ${quote(entry.label)}` : ''} (${entry.before})`;
+    default: return entry.action;
+  }
+}
+// Any entry of the full log: the skit's and narrative's own entries read as they do in the Change log.
+export function describeAny(entry) {
+  if (entry.kind === 'activity') return describeActivity(entry);
+  return describeEntry(entry, entry.kind === 'narrative' ? 'narrative' : 'skit');
+}
+// The entries whose before and after text is shown in full under the line (the rest say it in the line).
+export const showsText = entry => entry.kind === 'activity' && ['answer', 'short-description', 'long-description', 'acts-imported', 'acts-saved', 'generated', 'built'].includes(entry.action);

@@ -1,4 +1,5 @@
 // The MP4 of the approved skit, with the students' own voices: the same slides as the PowerPoint, drawn at 1920 × 1080,
+const { activityFor } = require('./activityLog');
 // one piece of video per slide, then joined with German subtitles and a chapter per scene.
 // Voices: "mine" uses each line's chosen, up-to-date take ("Record your lines"), and the draft voice where a line has
 // none; "draft" uses the draft voices only. A line with no voice at all stays on screen for a reading time.
@@ -147,6 +148,8 @@ function installVideo({ db, root, location, hash, stage, media, putAsset, finish
             await finishAsset(id, key);
             await dropOlderVideos(p, id, plan.voices);
         } catch (error) { await failAsset(id); throw error; }
+        await activityFor(db).forProject(p.id, p.workspace_id, { area: 'files', action: 'mp4', label: deck.script?.title || null, version: p.current_version,
+            note: `${plan.voices === 'mine' ? `with your recordings (${plan.fromTakes || 0} of ${plan.lines || 0} lines)` : 'with the draft voices'} · ${Math.round(total)} s` });
     }
 
     // As many steps as fit in about 20 seconds: draft voices still missing, each slide's piece, then the join.

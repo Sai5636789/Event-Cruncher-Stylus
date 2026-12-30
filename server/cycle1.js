@@ -1,4 +1,5 @@
 const fs = require('node:fs/promises');
+const { activityFor } = require('./activityLog');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const mammoth = require('mammoth');
@@ -268,6 +269,7 @@ function installCycle1(app, db, authenticate, loadSettings, protection, options 
         const id = await putAsset(p, 'pptx', deck.pptxHash, { metadata: { render: stage.RENDER } }), key = id + '.pptx';
         try { await stage.exportPptx(deck.script, p.current_version, location(key), deck.art); await finishAsset(id, key); }
         catch (error) { await failAsset(id); throw error; }
+        await activityFor(db).forProject(p.id, p.workspace_id, { area: 'files', action: 'pptx', label: deck.script?.title || null, version: p.current_version });
     }
     // One step of the deck. Pictures from the image service and draft voices can fail without stopping the deck:
     // the slide then uses a drawn picture, or no voice, and "retry" tries them again.
@@ -361,6 +363,8 @@ function installCycle1(app, db, authenticate, loadSettings, protection, options 
             if (!result.affectedRows) problem(409, 'The skit changed before it could be cleared.');
             for (const key of keys) await fs.unlink(location(key)).catch(() => {});
             for (const file of takeFiles) await fs.unlink(file).catch(() => {});
+            // The skit's own log goes with it; this entry stays in the draft's full log, so the history shows it was cleared.
+            await activityFor(db).fromRequest(req, { area: 'draft', action: 'cleared', label: p.title || null, before: `${p.current_version} version${p.current_version === 1 ? '' : 's'}`, note: 'skit' });
             res.json({ cleared: 1 });
         } finally { await release(p.id, token); }
     }));

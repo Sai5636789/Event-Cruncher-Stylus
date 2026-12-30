@@ -1,6 +1,7 @@
 const { recordingContext } = require('./recordingContext');
 const { bindWorkspace } = require('./workspaceIsolation');
 const { refuseWhenLocked } = require('./facesLock');
+const { activityFor } = require('./activityLog');
 
 const SCHEMA = [
     `CREATE TABLE IF NOT EXISTS worksheet_tab_answers (
@@ -20,7 +21,9 @@ const SCHEMA = [
 const FACES = ['who', 'what', 'when', 'where', 'why', 'how'];
 const faceName = value => typeof value === 'string' ? value.replace(/_text$/, '') : '';
 
+const FACE_LABEL = { who: 'Who?', what: 'What?', when: 'When?', where: 'Where?', why: 'Why?', how: 'How?' };
 function installWorksheetTabs(app, db, authenticate, upload, protectUpload) {
+    const log = activityFor(db);
     let ready;
     const ensure = () => ready || (ready = Promise.all(SCHEMA.map(sql => db.query(sql))).catch(error => { ready = null; throw error; }));
     const route = handler => async (req, res) => {
@@ -70,14 +73,19 @@ function installWorksheetTabs(app, db, authenticate, upload, protectUpload) {
         if (!face) return;
         const text = req.body.text ?? '';
         if (typeof text !== 'string' || text.length > 100000) return res.status(400).json({ error: 'Invalid worksheet answer.' });
+        const [old] = await db.execute('SELECT answer FROM worksheet_tab_answers WHERE workspace_id = ? AND context_id = ? AND face = ?', [...scope(req), face]);
+        const before = old[0]?.answer ?? '';
         await db.execute(`INSERT INTO worksheet_tab_answers (workspace_id, context_id, face, answer) VALUES (?, ?, ?, ?)
             ON DUPLICATE KEY UPDATE answer = ?`, [...scope(req), face, text, text]);
+        // An unchanged save (the Spin saves first) writes nothing to the log.
+        if (before !== text) await log.fromRequest(req, { area: 'faces', action: 'answer', target: face, label: FACE_LABEL[face], before, after: text, merge: `answer:${face}` });
         res.json({ message: 'Worksheet saved for this tab.' });
     }));
     app.delete('/api/avdata/clear/:worksheetUserId', locked, route(async (req, res) => {
         if (!owner(req, res)) return;
         await db.execute("UPDATE worksheet_tab_answers SET answer = '' WHERE workspace_id = ? AND context_id = ?", scope(req));
         await db.execute("DELETE FROM worksheet_tab_files WHERE workspace_id = ? AND context_id = ? AND kind = 'answer'", scope(req));
+        await log.fromRequest(req, { area: 'faces', action: 'clear', label: 'All faces' });
         res.json({ message: 'This tab’s worksheet answers and attachments cleared.' });
     }));
     app.get('/api/avdata/files/:worksheetUserId/:worksheetFace', (req, res) => {
@@ -87,7 +95,8 @@ function installWorksheetTabs(app, db, authenticate, upload, protectUpload) {
     app.delete('/api/avdata/delete-file', locked, route(async (req, res) => {
         const face = validFace(req, res, req.body.face);
         if (!face) return;
-        await db.execute("DELETE FROM worksheet_tab_files WHERE workspace_id = ? AND context_id = ? AND face = ? AND kind = 'answer'", [...scope(req), face]);
+        const [result] = await db.execute("DELETE FROM worksheet_tab_files WHERE workspace_id = ? AND context_id = ? AND face = ? AND kind = 'answer'", [...scope(req), face]);
+        if (result.affectedRows) await log.fromRequest(req, { area: 'faces', action: 'file-removed', target: face, label: FACE_LABEL[face], before: `${result.affectedRows} file${result.affectedRows === 1 ? '' : 's'}` });
         res.json({ message: 'This tab’s attachments deleted.' });
     }));
 
@@ -101,6 +110,7 @@ function installWorksheetTabs(app, db, authenticate, upload, protectUpload) {
             if (req.files.some(file => file.originalname.length > 255 || file.mimetype.length > 100)) return res.status(400).json({ error: 'Attachment name or type is too long.' });
             const values = req.files.map(file => [...scope(req), face, kind, file.buffer, file.originalname, file.mimetype]);
             await db.query('INSERT INTO worksheet_tab_files (workspace_id, context_id, face, kind, file_data, file_name, file_type) VALUES ?', [values]);
+            await log.fromRequest(req, { area: 'faces', action: isAnswer ? 'file-added' : 'description-file-added', target: face, label: FACE_LABEL[face], after: req.files.map(file => file.originalname).join(', ') });
             res.json({ message: 'Attachments saved for this tab.' });
         }));
         const fileScope = req => [...scope(req), req.params.worksheetFileId];
@@ -117,8 +127,10 @@ function installWorksheetTabs(app, db, authenticate, upload, protectUpload) {
             res.send(file.file_data);
         }));
         app.delete(`/api/${endpoint}/delete/:worksheetFileId`, ...(isAnswer ? [locked] : []), route(async (req, res) => {
+            const [found] = await db.execute(`SELECT face, file_name FROM worksheet_tab_files WHERE workspace_id = ? AND context_id = ? AND id = ? AND ${kindFilter}`, fileScope(req));
             const [result] = await db.execute(`DELETE FROM worksheet_tab_files WHERE workspace_id = ? AND context_id = ? AND id = ? AND ${kindFilter}`, fileScope(req));
             if (!result.affectedRows) return res.status(404).json({ error: 'File not found in this tab.' });
+            await log.fromRequest(req, { area: 'faces', action: isAnswer ? 'file-removed' : 'description-file-removed', target: found[0]?.face, label: FACE_LABEL[found[0]?.face] || null, before: found[0]?.file_name || 'a file' });
             res.json({ message: 'Attachment deleted.' });
         }));
     }
@@ -148,8 +160,11 @@ function installWorksheetTabs(app, db, authenticate, upload, protectUpload) {
             if (!face) return;
             const column = `${type}_description`, value = req.body[column];
             if (typeof value !== 'string' || value.length > 100000) return res.status(400).json({ error: 'Invalid worksheet description.' });
+            const [old] = await db.execute(`SELECT ${column} AS value FROM worksheet_tab_answers WHERE workspace_id = ? AND context_id = ? AND face = ?`, [...scope(req), face]);
+            const before = old[0]?.value ?? '';
             await db.execute(`INSERT INTO worksheet_tab_answers (workspace_id, context_id, face, answer, ${column}) VALUES (?, ?, ?, '', ?)
                 ON DUPLICATE KEY UPDATE ${column} = ?`, [...scope(req), face, value, value]);
+            if (before !== value) await log.fromRequest(req, { area: 'faces', action: `${type}-description`, target: face, label: FACE_LABEL[face], before, after: value, merge: `${type}-description:${face}` });
             res.json({ message: 'Description saved for this tab.' });
         }));
     }

@@ -49,6 +49,13 @@ test('Engine 2 report off: no result view and no report; the skit and the PowerP
   expect(screen.queryByText('Engine 2 panel')).toBeNull();
   expect(screen.getByText('Hallo!', { exact: false })).toBeVisible();
   expect(screen.getByRole('button', { name: 'Create PowerPoint' })).toBeInTheDocument();
+  // The draft's full log is there with the report off too.
+  fireEvent.click(screen.getByRole('button', { name: 'Log' }));
+  expect(await screen.findByRole('heading', { name: 'Log' })).toBeInTheDocument();
+  expect(workspaceFetch).toHaveBeenCalledWith('/api/drafts/log');
+  expect(screen.getByText('Hallo!', { exact: false })).not.toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Original skit' }));
+  expect(screen.getByText('Hallo!', { exact: false })).toBeVisible();
 });
 
 test('an approved skit offers Record your lines (in ECS, no Recording Space link); with recording off for the course it is not offered', async () => {

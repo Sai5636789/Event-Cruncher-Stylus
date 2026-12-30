@@ -2,6 +2,7 @@ import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef,
 import { workspaceFetch, workspaceUrl } from '../project/workspaceFetch';
 import { requestError, whenFree } from '../project/whenFree';
 import ReviewPanel from '../review/ReviewPanel';
+import DraftLog, { loadFullLog } from './DraftLog';
 import { who, when } from './changeLog';
 import './cycle1.css';
 
@@ -29,12 +30,15 @@ const NarrativeWorkspace = forwardRef(function NarrativeWorkspace({ spinBlocked,
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [status, setStatus] = useState(''), [error, setError] = useState('');
   const [editing, setEditing] = useState(null), [note, setNote] = useState('');
   // One Spin makes the narrative and its report: each saved Spin runs Engine 2 once (reportRan remembers it across reopening the window).
+  const [logOpened, setLogOpened] = useState(0);
   const [view, setView] = useState('narrative'), [engineRuns, setEngineRuns] = useState(0), [engineBusy, setEngineBusy] = useState(false), reportRan = useRef(0);
   const [building, setBuilding] = useState(false), [versions, setVersions] = useState(null), [shot, setShot] = useState(0);
   const panel = useRef(null), lock = useRef(false), requestId = useRef(null), buildActive = useRef(false);
   useEffect(() => () => { buildActive.current = false; }, []);
   const narrative = state?.narrative, project = state?.project, build = state?.build;
   const reportOn = state?.outputs?.report !== false;
+  // The narrative, its Engine 2 result (when the course has the report) or the draft's full log.
+  const shownView = view === 'log' || (reportOn && view === 'check') ? view : 'narrative';
   const approved = !!narrative && project.approvedVersion === project.version;
   useEffect(() => {
     onDraftStateChange?.({ hasDraft: !!narrative, approved, running: !!project?.busy, pptx: false, narrative: true });
@@ -148,11 +152,13 @@ const NarrativeWorkspace = forwardRef(function NarrativeWorkspace({ spinBlocked,
     {error && <p role="alert" className="cycle1-error">{error}</p>}
     {approved && build?.done && <p className="narrative-files">Your files (version {project.version}): <a href={fileUrl(build.docx)}>Download Word</a> · <a href={fileUrl(build.pdf)}>Download PDF</a> · <a href={fileUrl(build.pdf, true)} target="_blank" rel="noreferrer">Open the PDF</a></p>}
     {narrative && !build?.images && approved && <p className="cycle1-muted">The picture service is not configured, so only your own worksheet pictures are used.</p>}
-    {narrative && reportOn && !editing && <div className="cycle1-views" role="group" aria-label="What to show">
-      <button type="button" aria-pressed={view === 'narrative'} className={view === 'narrative' ? 'cycle1-view-on' : ''} onClick={() => setView('narrative')}>Narrative</button>
-      <button type="button" aria-pressed={view === 'check'} className={view === 'check' ? 'cycle1-view-on' : ''} onClick={() => setView('check')}>Engine 2 result{engineBusy ? ' (checking…)' : ''}</button>
+    {narrative && !editing && <div className="cycle1-views" role="group" aria-label="What to show">
+      <button type="button" aria-pressed={shownView === 'narrative'} className={shownView === 'narrative' ? 'cycle1-view-on' : ''} onClick={() => setView('narrative')}>Narrative</button>
+      {reportOn && <button type="button" aria-pressed={shownView === 'check'} className={shownView === 'check' ? 'cycle1-view-on' : ''} onClick={() => setView('check')}>Engine 2 result{engineBusy ? ' (checking…)' : ''}</button>}
+      <button type="button" aria-pressed={shownView === 'log'} className={shownView === 'log' ? 'cycle1-view-on' : ''} onClick={() => { setView('log'); setLogOpened(n => n + 1); }}>Log</button>
     </div>}
-    {narrative && reportOn && <div hidden={view !== 'check' || !!editing}><ReviewPanel compact loadSkitLog={() => api(`/projects/${project.id}/log`)} beforeCheck={beforeSpin} autoCheckKey={null} runKey={engineRuns} ranKeyRef={reportRan} onBusy={setEngineBusy} disabled={disabled} /></div>}
+    {narrative && !editing && shownView === 'log' && <DraftLog refreshKey={logOpened} />}
+    {narrative && reportOn && <div hidden={view !== 'check' || !!editing}><ReviewPanel compact loadSkitLog={loadFullLog} beforeCheck={beforeSpin} autoCheckKey={null} runKey={engineRuns} ranKeyRef={reportRan} onBusy={setEngineBusy} disabled={disabled} /></div>}
 
     {editing && <form className="narrative-edit" onSubmit={event => { event.preventDefault(); save(); }}>
       <p className="cycle1-muted">Change anything you want. A blank line starts a new paragraph. Saving makes a new version; the old one stays saved.</p>
@@ -166,7 +172,7 @@ const NarrativeWorkspace = forwardRef(function NarrativeWorkspace({ spinBlocked,
       <div className="cycle1-actions"><button type="submit" className="cycle1-primary" disabled={busy}>Save changes</button><button type="button" disabled={busy} onClick={() => { setEditing(null); setNote(''); }}>Cancel</button></div>
     </form>}
 
-    {narrative && !editing && <article hidden={reportOn && view === 'check'} className="narrative-text" lang="de">
+    {narrative && !editing && <article hidden={shownView !== 'narrative'} className="narrative-text" lang="de">
       {!approved && <p className="cycle1-muted cycle1-approve-note" lang="en">Read your narrative below. Edit it if you want to change anything, then approve it to make the Word and PDF files.</p>}
       <h3>{narrative.title} <span className="cycle1-muted" lang="en">· version {project.version} · {approved ? 'Approved' : 'Draft'} · {state.words} words</span></h3>
       {narrative.sections.map(section => { const pic = pictureOf(section); return <section key={section.id} className="narrative-section">

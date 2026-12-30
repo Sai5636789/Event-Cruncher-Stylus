@@ -1,5 +1,6 @@
 const { randomUUID } = require('node:crypto');
 const { lockedBy, LOCKED_MESSAGE } = require('./facesLock');
+const { activityFor, actsText, changedLines } = require('./activityLog');
 const { recordingContext } = require('./recordingContext');
 // identity.guard verifies who is calling (university login, or the local-development session).
 // This then maps that identity to its one workspace and rejects tabs that were opened for a different account.
@@ -74,14 +75,15 @@ function installWorkspaceRecordingStore(app, db, authenticate) {
             await ensure();
             // After the first Spin the Speech Acts are locked with the faces; the rest of the Recording Space (sentence bank,
             // saved sentences) still saves. The Speech Acts the server linked from the skit are what is stored, so an unchanged save passes.
-            if (await lockedBy(db, req.workspaceUser, req.recordingContext)) {
-                const [rows] = await db.execute('SELECT data FROM recording_tab_drafts WHERE workspace_id = ? AND context_id = ?', [req.workspaceUser, req.recordingContext]);
-                const stored = rows[0] ? (typeof rows[0].data === 'string' ? JSON.parse(rows[0].data) : rows[0].data) : {};
-                const acts = list => JSON.stringify((Array.isArray(list) ? list : []).map(x => [x.speaker, x.text]));
-                if (acts(stored.speechActs) !== acts(clean.speechActs)) return res.status(409).json({ error: LOCKED_MESSAGE, code: 'FACES_LOCKED' });
-            }
+            const [rows] = await db.execute('SELECT data FROM recording_tab_drafts WHERE workspace_id = ? AND context_id = ?', [req.workspaceUser, req.recordingContext]);
+            const stored = rows[0] ? (typeof rows[0].data === 'string' ? JSON.parse(rows[0].data) : rows[0].data) : {};
+            const before = actsText(stored.speechActs), after = actsText(clean.speechActs);
+            if (before !== after && await lockedBy(db, req.workspaceUser, req.recordingContext)) return res.status(409).json({ error: LOCKED_MESSAGE, code: 'FACES_LOCKED' });
             const [result] = await db.execute("UPDATE recording_tab_drafts SET data = ?, revision = revision + 1 WHERE workspace_id = ? AND context_id = ? AND revision = ? AND JSON_UNQUOTE(JSON_EXTRACT(data, '$.scriptId')) = ?", [JSON.stringify(clean), req.workspaceUser, req.recordingContext, revision, data.scriptId]);
             if (!result.affectedRows) return res.status(409).json({ error: 'This tab has a newer saved draft. Reload to load it. Your local draft is retained.' });
+            // The Recording Space saves often: only a change to the Speech Acts is logged, and saves within 10 minutes become one entry.
+            if (before !== after) await activityFor(db).fromRequest(req, { area: 'script', action: 'acts-saved', label: 'Speech Acts (Recording Space)', before, after,
+                noteFor: (a, b) => `${changedLines(a, b)} line(s) changed`, merge: 'acts-recording' });
             res.json({ saved: true, revision: revision + 1 });
         } catch { res.status(503).json({ error: 'Could not save your Recording Space. Your draft remains in this browser.' }); }
     });

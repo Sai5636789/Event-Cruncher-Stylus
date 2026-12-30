@@ -1,6 +1,7 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { workspaceFetch, workspaceUrl } from '../project/workspaceFetch';
 import ReviewPanel from '../review/ReviewPanel';
+import DraftLog, { loadFullLog } from './DraftLog';
 import ScriptFirstPanel from './ScriptFirstPanel';
 import DeckEditor from './DeckEditor';
 import VersionList from './VersionList';
@@ -45,7 +46,9 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
   const [recordOpen, setRecordOpen] = useState(false);   // "Record your lines", in its own window
   const [queueNote, setQueueNote] = useState('');   // the place in line while the PowerPoint waits for its turn
   const [recordFromDeck, setRecordFromDeck] = useState(false), [recordings, setRecordings] = useState(0);   // opened from the PowerPoint window's MP4 steps; times it was closed
-  const shownView = reportOn ? view : 'skit';
+  // The skit, its Engine 2 result (when the course has the report) or the draft's full log.
+  const shownView = view === 'log' || (reportOn && view === 'check') ? view : 'skit';
+  const [logOpened, setLogOpened] = useState(0);
   // Simulation type 1 (Under the Hood): the course makes a narrative with pictures instead of a skit; its own window does everything.
   const narrativeOn = state?.outputs?.type === 1, narrativeRef = useRef(null);
   const afterApproval = pptxOn ? ' to make the PowerPoint' : '';
@@ -247,12 +250,14 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
     </div>
     <p role="status">{project?.busy ? 'A saved draft operation is running. Checking its status…' : status}</p>
     {error && <p role="alert" className="cycle1-error">{error}</p>}
-    {script && reportOn && <div className="cycle1-views" role="group" aria-label="What to show">
-      <button type="button" aria-pressed={view === 'skit'} className={view === 'skit' ? 'cycle1-view-on' : ''} onClick={() => setView('skit')}>Original skit</button>
-      <button type="button" aria-pressed={view === 'check'} className={view === 'check' ? 'cycle1-view-on' : ''} onClick={() => setView('check')}>Engine 2 result{engineBusy ? ' (checking…)' : ''}</button>
+    {script && <div className="cycle1-views" role="group" aria-label="What to show">
+      <button type="button" aria-pressed={shownView === 'skit'} className={shownView === 'skit' ? 'cycle1-view-on' : ''} onClick={() => setView('skit')}>Original skit</button>
+      {reportOn && <button type="button" aria-pressed={shownView === 'check'} className={shownView === 'check' ? 'cycle1-view-on' : ''} onClick={() => setView('check')}>Engine 2 result{engineBusy ? ' (checking…)' : ''}</button>}
+      <button type="button" aria-pressed={shownView === 'log'} className={shownView === 'log' ? 'cycle1-view-on' : ''} onClick={() => { setView('log'); setLogOpened(n => n + 1); }}>Log</button>
     </div>}
-    {script && reportOn && <div hidden={view !== 'check'}><ReviewPanel compact loadSkitLog={project ? () => api(`/projects/${project.id}/log`) : undefined} beforeCheck={beforeSpin} autoCheckKey={null} runKey={engineRuns} ranKeyRef={reportRan} onBusy={setEngineBusy} disabled={disabled} /></div>}
-    <div hidden={!!script && shownView === 'check'}>
+    {script && shownView === 'log' && <DraftLog refreshKey={logOpened} />}
+    {script && reportOn && <div hidden={view !== 'check'}><ReviewPanel compact loadSkitLog={loadFullLog} beforeCheck={beforeSpin} autoCheckKey={null} runKey={engineRuns} ranKeyRef={reportRan} onBusy={setEngineBusy} disabled={disabled} /></div>}
+    <div hidden={!!script && shownView !== 'skit'}>
     {script && !approved && <p className="cycle1-muted cycle1-approve-note">Read your skit below. Edit it if you want to change anything, then approve it{afterApproval}.</p>}
     {script && <details open className="cycle1-draft"><summary>{script.title} · version {project.version}{project.reviewedVersion === project.version ? ' · Reviewed' : ' · Draft'}</summary>
       {approved && <div className="cycle1-actions">

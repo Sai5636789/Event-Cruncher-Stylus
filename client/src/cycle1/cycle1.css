@@ -131,3 +131,13 @@
 .narrative-edit legend { font-weight: 700; padding: 0 .3rem; }
 .narrative-edit input { display: block; width: 100%; box-sizing: border-box; padding: .5rem .6rem; border: 1px solid #9eafbe; border-radius: 4px; font-weight: 400; color: #172033; background: #fff; }
 .narrative-edit textarea, .narrative-edit input { font: inherit; font-weight: 400; line-height: 1.5; margin-top: .3rem; }
+
+/* The full log of a draft (item 6) */
+.draft-log { margin-top: 0.75rem; }
+.draft-log h3 { margin: 0 0 0.25rem; }
+.draft-log-filters { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.5rem 0 0.75rem; }
+.draft-log-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.draft-log-list > li { display: grid; gap: 0.15rem; padding: 0.5rem 0.75rem; border: 1px solid #ddd6c8; border-radius: 6px; background: #fffdf8; }
+.draft-log-what { font-weight: 600; overflow-wrap: anywhere; }
+.draft-log-text { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.5rem; margin-top: 0.25rem; }
+.draft-log-text p { margin: 0.1rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.95rem; }

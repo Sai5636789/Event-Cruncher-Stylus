@@ -1,4 +1,5 @@
 // "Record your lines": the student's own voice for each line of the approved skit, kept as takes.
+const { activityFor } = require('./activityLog');
 // Recordings never leave the ECS server and are never sent to an AI service: FFmpeg only turns each take into a plain
 // WAV file (which also proves it is real audio), and that is the file the browser plays and the MP4 will use.
 // A line keeps every take until the student deletes it; one take per line is chosen. A take records the line's text,
@@ -44,7 +45,8 @@ function installTakes(app, { db, root, route, problem, project, version, outputs
         }
     }
     // Turns any recording into mono 24 kHz WAV (the draft voices' format), checks its length, saves it and records it.
-    async function store(p, lineId, text, buffer, { source = 'ecs', sourceId = null, choose = true } = {}) {
+    // `actor`: who recorded it (the request's account; an imported take belongs to the draft's owner).
+    async function store(p, lineId, text, buffer, { source = 'ecs', sourceId = null, choose = true, actor = p.workspace_id, contextId = null } = {}) {
         const id = randomUUID(), key = `take-${id}.wav`, raw = path.join(root, `upload-${id}`);
         await fs.writeFile(raw, buffer);
         try {
@@ -67,6 +69,11 @@ function installTakes(app, { db, root, route, problem, project, version, outputs
             await connection.commit();
         } catch (error) { await connection.rollback(); await fs.unlink(location(key)).catch(() => {}); throw error; }
         finally { connection.release(); }
+        // Only the event is logged (which line, how long): the recording itself stays on the ECS server.
+        const entry = { area: 'recordings', action: 'recorded', target: lineId, label: String(text || '').trim(), version: p.current_version,
+            note: `${seconds.toFixed(1)} s${source === 'ecs' ? '' : ' · from the Recording Space'}` };
+        if (contextId) await activityFor(db).record({ workspaceId: p.workspace_id, contextId, actorId: actor, ...entry });
+        else await activityFor(db).forProject(p.id, p.workspace_id, entry);
         return id;
     }
     // Every line of the version in use with its takes: recorded (a chosen take for the current text), out of date
@@ -110,7 +117,7 @@ function installTakes(app, { db, root, route, problem, project, version, outputs
         if (p.reviewed_version !== p.current_version) problem(409, 'Approve the skit before recording your lines.');
         const line = await lineOf(p, req.params.lineId);
         if (!req.file?.buffer?.length) problem(400, 'No recording was received. Try again.');
-        const id = await store(p, line.id, line.text, req.file.buffer);
+        const id = await store(p, line.id, line.text, req.file.buffer, { actor: req.workspaceUser, contextId: req.recordingContext });
         res.status(201).json({ take: id, ...(await overview(p, await outputsFor(p))) });
     }));
     app.post(`${base}/:takeId/choose`, recordingContext, route(async (req, res) => {
@@ -122,6 +129,7 @@ function installTakes(app, { db, root, route, problem, project, version, outputs
             await connection.execute('UPDATE cycle1_takes SET chosen = (id = ?) WHERE project_id = ? AND line_id = ?', [take.id, p.id, take.line_id]);
             await connection.commit();
         } catch (error) { await connection.rollback(); throw error; } finally { connection.release(); }
+        if (!take.chosen) await activityFor(db).fromRequest(req, { area: 'recordings', action: 'take-chosen', target: take.line_id, label: take.line_text, note: `${(take.duration_ms / 1000).toFixed(1)} s`, version: p.current_version });
         res.json(await overview(p, await outputsFor(p)));
     }));
     // Deleting the chosen take chooses the newest one left for that line.
@@ -131,6 +139,7 @@ function installTakes(app, { db, root, route, problem, project, version, outputs
         await db.execute('DELETE FROM cycle1_takes WHERE id = ? AND project_id = ?', [take.id, p.id]);
         if (take.chosen) await db.execute('UPDATE cycle1_takes SET chosen = TRUE WHERE project_id = ? AND line_id = ? ORDER BY created_at DESC, id DESC LIMIT 1', [p.id, take.line_id]);
         await fs.unlink(location(take.storage_key)).catch(() => {});
+        await activityFor(db).fromRequest(req, { area: 'recordings', action: 'take-deleted', target: take.line_id, label: take.line_text, note: `${(take.duration_ms / 1000).toFixed(1)} s`, version: p.current_version });
         res.json(await overview(p, await outputsFor(p)));
     }));
     app.get(`${base}/:takeId/audio`, route(async (req, res) => {

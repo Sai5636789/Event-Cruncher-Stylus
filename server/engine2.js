@@ -1,4 +1,5 @@
 const OpenAI = require('openai');
+const { activityFor } = require('./activityLog');
 const { createHash } = require('node:crypto');
 const { recordingContext } = require('./recordingContext');
 const { VERDICTS, countVerdicts, typeOf, reportDetailOf } = require('./ecsRule/settings');
@@ -208,6 +209,9 @@ function installEngine2(app, db, { authenticate, loadSettings, assignmentFor, lo
             // A new check is a new set of findings: the student's earlier decisions were about the old ones, so they no longer apply.
             const [cleared] = await db.execute('DELETE FROM engine2_overrides WHERE workspace_id = ? AND context_id = ?', [req.workspaceUser, req.recordingContext]);
             await lockFor(req.workspaceUser, req.recordingContext);    // the first scored check locks this version of the assignment
+            const c = assembled.counts || {};
+            await activityFor(db).fromRequest(req, { area: 'report', action: 'checked', label: 'Engine 2', version: skitInfo.version ?? null,
+                note: `${c.done || 0} done · ${c.partial || 0} partly · ${c.missing || 0} missing · ${c.wrong || 0} wrong`, after: cleared?.affectedRows ? `${cleared.affectedRows} earlier decision(s) cleared` : null });
             res.json({ decisionsCleared: cleared?.affectedRows || 0, result: forStudent(applyOverrides(body, await overridesFor(req, worksheets), { partialAsMass: assignment.settings.partialAsMass }), reportDetailOf(assignment.settings)), stale: false });
         } catch (error) { if (!error.status) console.error('Engine 2:', error.code || error.name); send(res, error); }
         finally { running.delete(owner); }
@@ -240,9 +244,12 @@ function installEngine2(app, db, { authenticate, loadSettings, assignmentFor, lo
             if (verdict !== null && verdict !== item.verdict && note.length < MIN_REASON) return res.status(400).json({ error: `Explain why you are changing this verdict (at least ${MIN_REASON} characters).` });
             const { worksheets, assignment } = await inputs(req);
             if (reportDetailOf(assignment.settings) === 'off') return res.status(403).json({ error: 'Your instructor has turned off the findings for this course.', code: 'OUTPUT_OFF' });
+            const current = (await overridesFor(req, worksheets)).get(itemId);
             if (verdict === null || verdict === item.verdict) await db.execute('DELETE FROM engine2_overrides WHERE workspace_id = ? AND context_id = ? AND item_id = ?', [req.workspaceUser, req.recordingContext, itemId]);
             else await db.execute(`INSERT INTO engine2_overrides (workspace_id, context_id, item_id, face, verdict, note, face_hash) VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON DUPLICATE KEY UPDATE verdict = VALUES(verdict), note = VALUES(note), face_hash = VALUES(face_hash)`, [req.workspaceUser, req.recordingContext, itemId, item.face, verdict, note, hashOf(worksheets[item.face])]);
+            await activityFor(db).fromRequest(req, { area: 'report', action: verdict === null || verdict === item.verdict ? 'verdict-reset' : 'verdict', target: item.face,
+                label: String(item.text || item.criterion || item.face).slice(0, 200), before: current?.verdict || item.verdict, after: verdict === null ? item.verdict : verdict, note: note || null });
             res.json({ result: forStudent(applyOverrides(raw, await overridesFor(req, worksheets), { partialAsMass: assignment.settings.partialAsMass }), reportDetailOf(assignment.settings)) });
         } catch (error) { console.error('Engine 2:', error.code || error.name); send(res, {}); }
     });

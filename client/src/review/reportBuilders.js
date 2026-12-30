@@ -1,4 +1,4 @@
-import { describeEntry } from '../cycle1/changeLog';
+import { describeEntry, describeAny, showsText, AREAS } from '../cycle1/changeLog';
 // The review log as a standalone report file (HTML, so it opens anywhere and prints to PDF). Everything written by students or by the AI is escaped.
 export const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 const safeLink = url => /^https?:\/\/[^\s<>"]+$/i.test(url || '') ? url : null;
@@ -31,6 +31,17 @@ export function skitLogSection(log) {
   return `<h2>${noun === 'narrative' ? 'Narrative' : 'Skit'} changes</h2><p>${[...byWho].map(([id, n]) => `Workspace ${escapeHtml(id)}: ${n} change${n === 1 ? '' : 's'}`).join(' · ')}</p>
 <table><tr><th>When</th><th>Who</th><th>Version</th><th>What</th></tr>${log.entries.map(e => `<tr><td>${escapeHtml(new Date(e.at).toISOString().slice(0, 16).replace('T', ' '))}</td><td>Workspace ${escapeHtml(e.editorId)}</td><td>v${escapeHtml(e.version)}</td><td>${escapeHtml(describeEntry(e, noun))}${e.note ? `<br><span class="note">Reason: ${escapeHtml(e.note)}</span>` : ''}</td></tr>`).join('')}</table>`;
 }
+// The full log of the draft (item 6): who did what, grouped by area (faces, script, draft, report, recordings, files),
+// each group newest first, with the full before and after text of changed answers and Speech Acts.
+export function fullLogSection(log) {
+  if (!log?.entries?.length) return '';
+  const who = entry => (entry.editorId === log.you ? 'You' : `Workspace ${escapeHtml(entry.editorId)}`);
+  const text = entry => (showsText(entry) && (entry.before || entry.after)
+    ? `${entry.before ? `<br><span class="note">Before:</span> ${escapeHtml(entry.before).replace(/\n/g, '<br>')}` : ''}${entry.after ? `<br><span class="note">${entry.before ? 'After' : 'Text'}:</span> ${escapeHtml(entry.after).replace(/\n/g, '<br>')}` : ''}` : '');
+  const groups = AREAS.map(([area, label]) => [label, log.entries.filter(entry => entry.area === area)]).filter(([, rows]) => rows.length);
+  return `<h2>Log</h2><p>${log.entries.length} entr${log.entries.length === 1 ? 'y' : 'ies'}${log.more ? ' (the newest 1,000)' : ''}: everything done in this draft.</p>
+${groups.map(([label, rows]) => `<h3>${escapeHtml(label)}</h3><table><tr><th>When</th><th>Who</th><th>Version</th><th>What</th></tr>${rows.map(e => `<tr><td>${escapeHtml(new Date(e.at).toISOString().slice(0, 16).replace('T', ' '))}</td><td>${who(e)}</td><td>${e.version ? `v${escapeHtml(e.version)}` : ''}</td><td>${escapeHtml(describeAny(e))}${e.kind !== 'activity' && e.note ? `<br><span class="note">Reason: ${escapeHtml(e.note)}</span>` : ''}${text(e)}</td></tr>`).join('')}</table>`).join('')}`;
+}
 export function skitLogReport(log, when) { return htmlDocument('Skit change log', skitLogSection(log) || '<p>No changes yet.</p>', when); }
 export function worksheetReport(result, problems, when, skitLog) {
   const c = result.counts;
@@ -39,7 +50,7 @@ export function worksheetReport(result, problems, when, skitLog) {
 <p>${c.done} done · ${c.partial} partly · ${c.missing} missing · ${c.wrong} wrong. Links ${Number(c.links).toFixed(1)}, mass ${Number(c.mass).toFixed(1)}, knocks ${c.knocks}.</p>
 ${faces.map(([face, rows]) => `<h2>${FACE_LABEL[face]}</h2><ul>${rows.map(r => `<li><span class="tag ${escapeHtml(r.verdict)}">${escapeHtml(VERDICT[r.verdict])}</span> <strong>${escapeHtml(r.text)}</strong><br>${escapeHtml(r.finding ?? (['missing', 'wrong', 'partial'].includes(r.verdict) ? 'Look at this point again.' : ''))} <span class="note">(${escapeHtml(EFFECT[r.effect])})</span>${
     r.overridden ? `<br><span class="note">Your decision: ${escapeHtml(VERDICT[r.verdict])} (Engine 2 said ${escapeHtml(VERDICT[r.engineVerdict])}).${r.note ? ' Reason: ' + escapeHtml(r.note) : ''}</span>` : ''}</li>`).join('')}</ul>`).join('')}
-${attachments(problems)}${skitLogSection(skitLog)}`;
+${attachments(problems)}${skitLog?.full ? fullLogSection(skitLog) : skitLogSection(skitLog)}`;
   return htmlDocument('Worksheet check report', body, when);
 }
 

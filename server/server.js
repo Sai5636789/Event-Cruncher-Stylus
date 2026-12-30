@@ -109,6 +109,8 @@ installWorkspaceRecordingStore(app, db.promise(), authenticateWorkspace);
 require('./resetData').installResetData(app, db.promise(), authenticateWorkspace);
 require('./workspaceLogout').installWorkspaceLogout(app, workspaceIdentity, authenticateWorkspace);
 require('./drafts').installDrafts(app, db.promise(), authenticateWorkspace);
+// The full log of each draft (faces, script, draft, report, recordings, files): GET /api/drafts/log.
+{ const activity = require('./activityLog'); activity.installActivityLog(app, activity.activityFor(db.promise()), { authenticate: authenticateWorkspace, recordingContext: require('./recordingContext').recordingContext }); }
 app.get('/api/workspace/session', authenticateWorkspace, (req, res) => {
     res.json({ userId: req.workspaceUser, authMode: workspaceIdentity.mode, ...(req.workspaceExpiresMs ? { expiresMs: req.workspaceExpiresMs } : {}), ...(workspaceIdentity.mode === 'shibboleth' ? { logoutUrl: workspaceIdentity.logoutPath } : {}) });
 });
