@@ -54,7 +54,7 @@ export function draw(canvas, top, history, kicks, tipAngle) {
   const gx = 44, gy = 322, gw = W - 70, gh = 78, Y = d => gy + gh - d / 90 * gh;
   ctx.font = '12px system-ui, sans-serif'; ctx.fillStyle = C.muted; ctx.textAlign = 'right'; ctx.strokeStyle = C.grid; ctx.lineWidth = 1;
   for (const d of [0, 30, 60, 90]) { ctx.beginPath(); ctx.moveTo(gx, Y(d)); ctx.lineTo(gx + gw, Y(d)); ctx.stroke(); ctx.fillText(String(d), gx - 6, Y(d) + 4); }
-  ctx.strokeStyle = C.red; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(gx, Y(tipAngle)); ctx.lineTo(gx + gw, Y(tipAngle)); ctx.stroke(); ctx.setLineDash([]);
+  if (tipAngle != null) { ctx.strokeStyle = C.red; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(gx, Y(tipAngle)); ctx.lineTo(gx + gw, Y(tipAngle)); ctx.stroke(); ctx.setLineDash([]); }   // the Rule OFF top has no tip angle: it stops, it does not fall
   ctx.strokeStyle = C.muted; ctx.lineWidth = 1.5;
   for (const k of kicks) { const x = gx + gw * k / (SECONDS * DEFAULTS.fps); ctx.beginPath(); ctx.moveTo(x, gy); ctx.lineTo(x, gy + gh); ctx.stroke(); }
   ctx.strokeStyle = C.blue; ctx.lineWidth = 2.4; ctx.beginPath();

@@ -11,6 +11,22 @@ const FACE_LABEL = { who: 'Who', what: 'What', when: 'When', where: 'Where', why
 const VERDICT = { done: 'Done', partial: 'Partly', missing: 'Missing', wrong: 'Wrong' };
 const FACE_NAME = FACE_LABEL;
 const ATTENTION = ['missing', 'wrong', 'partial'];
+// Rule OFF: the room of an item among the 36 (Will Hasty's rule): pure, a pair with a neighbouring face, or inverse.
+const roomOf = row => (!row.place || row.place === 'pure' ? `${FACE_LABEL[row.face]} (pure)` : row.place === 'inverse' ? `${FACE_LABEL[row.face]} inverse` : `${FACE_LABEL[row.face]} + ${FACE_LABEL[row.place]}`);
+const faceList = names => names.map(name => name + '?').join(', ');
+
+// What the 36-room rule says, as far as the instructor's Report Part 1 lets the student see it (the server has already filtered it).
+function TopReport({ top }) {
+  const report = top.report;
+  return <section className="review-top-report" aria-label="The top">
+    {!top.ready_to_generate && <p className="review-error" role="status">Still no filled room in: {faceList(top.faces_without_entry)}. Every face needs one room whose questions are all answered before you generate the script or Spin.</p>}
+    {report && <ul>
+      {!!report.heavier_toward?.length && <li>The work is heavier toward {faceList(report.heavier_toward)}: the other side needs more.</li>}
+      {!!report.places_still_empty?.length && <li>Rooms still empty: {report.places_still_empty.join(' · ')}</li>}
+      {!!report.places_with_wrong_facts?.length && <li>Wrong facts ({report.wrong_facts}) in: {report.places_with_wrong_facts.join(' · ')}</li>}
+    </ul>}
+  </section>;
+}
 
 async function call(path, options) {
   const response = await workspaceFetch(path, options);
@@ -129,8 +145,10 @@ export default function ReviewPanel({ beforeCheck, autoCheckKey, disabled, check
         {data.reused && <p className="review-note" role="status">Nothing changed since your last check (worksheets, skit and instructor material), so this is the same result. Edit your draft, then press <strong>Check again</strong> for a new one.</p>}
         <p className="review-counts" role="status">{counts.done} done · {counts.partial} partly · {counts.missing} missing · {counts.wrong} wrong</p>
         {result.assignment.settings.showMeter
-          ? <SpinTop mass={counts.mass} links={counts.links} knocks={counts.knocks} settings={result.assignment.settings} label="Your worksheet check" />
+          ? (result.top ? <SpinTop rule={result.top} settings={result.assignment.settings} label="Your worksheet check" />
+            : <SpinTop mass={counts.mass} links={counts.links} knocks={counts.knocks} settings={result.assignment.settings} label="Your worksheet check" />)
           : <p className="review-note">Your instructor has hidden the spinning top for this assignment. The findings below still apply.</p>}
+        {result.top && <TopReport top={result.top} />}
         {result.detail === 'hints' && <p className="review-note">Your instructor shows hints: which points to look at again, without Engine 2’s explanation.</p>}
         {result.detail === 'off' && <p className="review-note">Your instructor has turned off the findings for this course. The top still shows how your worksheets did.</p>}
         <div className="review-findings">
@@ -139,7 +157,7 @@ export default function ReviewPanel({ beforeCheck, autoCheckKey, disabled, check
           {byFace.map(([face, rows]) => <section key={face}><h4>{FACE_LABEL[face]}</h4><ul>
             {rows.map(row => <li key={row.id} className={ATTENTION.includes(row.verdict) ? 'review-flag' : undefined}>
               <span className={`review-badge review-${row.verdict}`}>{VERDICT[row.verdict]}</span> <span className="review-item">{row.text}</span>
-              <p className="review-finding">{row.finding ?? (ATTENTION.includes(row.verdict) ? 'Look at this point again.' : '')} <small>({EFFECT[row.effect]})</small></p>
+              <p className="review-finding">{row.finding ?? (ATTENTION.includes(row.verdict) ? 'Look at this point again.' : '')} <small>({result.top ? `room ${roomOf(row)}` : EFFECT[row.effect]})</small></p>
               <div className="review-decide">
                 {(() => {
                   const draft = pending[row.id], shown = draft ? draft.verdict : (row.overridden ? row.verdict : ''), reason = draft ? draft.note : (row.note || '');

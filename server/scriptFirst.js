@@ -62,7 +62,7 @@ function compile(acts, { minScriptLines = DEFAULTS.minScriptLines } = {}) {
     return { lines, speakers, problems, ready: problems.length === 0, hash, scriptText: lines.map(line => `${line.speaker}: ${line.text}`).join('\n\n') };
 }
 
-function installScriptFirst(app, db, { authenticate, loadSettings, assignmentFor, protection, env = process.env, engine } = {}) {
+function installScriptFirst(app, db, { authenticate, loadSettings, assignmentFor, protection, guardRooms, env = process.env, engine } = {}) {
     const write = engine || require('./cycle1Providers').createEngine1(env, { schema: SCRIPT_SCHEMA, name: 'ecs_script', what: 'script' });
     let ready;
     const ensure = () => ready || (ready = (async () => {
@@ -129,6 +129,7 @@ function installScriptFirst(app, db, { authenticate, loadSettings, assignmentFor
         try {
             if (await narrativeCourse(req)) refuse(403, 'Your course makes a narrative, so there is no script to write.', 'OUTPUT_OFF');
             await requireAllFaces(db, req.workspaceUser, req.recordingContext);
+            if (guardRooms) await guardRooms(req);                   // Rule OFF: a filled room in every face (ecsRule/scube36)
             const { settings } = await loadSettings(req), config = settingsOf(settings.cycle1);
             const [answers] = await db.execute('SELECT face, answer FROM worksheet_tab_answers WHERE workspace_id = ? AND context_id = ?', [req.workspaceUser, req.recordingContext]);
             const worksheets = Object.fromEntries(FACES.map(face => [face, answers.find(row => row.face === face)?.answer || '']));

@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import HoodCard from './HoodCard';
 import { typeName } from './SimulationTypeMenu';
 
-const DEFAULTS = { spinFactor: 1, tipAngle: 45, knockSize: 0.08, showMeter: true, speed: 2, partialAsMass: 0.5, bothSidesMass: 0, oneSidedMass: 0, level: 1, weights: 'off', massCount: 'equal', outputPptx: true, outputMp4: false, outputReport: true, reportDetail: 'full', outputRecording: true, outputMp4AllRecorded: false };
+// Will Hasty's five levels (scube36.py LEVELS).
+const SEVERITIES = [[1, 'very forgiving'], [2, 'forgiving'], [3, 'moderate'], [4, 'strict'], [5, 'very strict']];
+const DEFAULTS = { spinFactor: 1, tipAngle: 45, knockSize: 0.08, showMeter: true, speed: 2, partialAsMass: 0.5, severity: 3, bothSidesMass: 0, oneSidedMass: 0, level: 1, weights: 'off', massCount: 'equal', outputPptx: true, outputMp4: false, outputReport: true, reportDetail: 'full', outputRecording: true, outputMp4AllRecorded: false };
 // Rule ON question levels and mass weights (see server/ecsRule/questions.js and weights.js). Uncalibrated options, not decisions.
 const LEVELS = [[1, 'Level 1: cube (32 questions: 14 contradiction, 18 complementarity)'], [2, 'Level 2: + dodecahedron (52 questions: 26 + 26)'], [3, 'Level 3: + icosahedron (64 questions: 38 + 26)']];
 const WEIGHTS = [['off', 'Off: every contradiction counts 1'], ['golden', 'Golden ratio: dodecahedron questions φ² = 2.618, icosahedron φ = 1.618'],
@@ -77,10 +79,10 @@ export default function AssignmentsAdmin({ disabled, onChange, reloadKey }) {
     <HoodCard title="Assignments and the rule switch" aria-labelledby="hood-assignments">
       <h2 id="hood-assignments">Assignments and the rule switch</h2>
       <p className="hood-note">An assignment locks when the first student is scored under it (a skit spin or a check). A locked version keeps its rule, scoring settings, requirements and corpus map; changes make a new version.</p>
-      <p>Each assignment sets whether the ECS Rule is <strong>ON</strong> (historical simulations: questions by the room-address rule, checked against the corpus map) or <strong>OFF</strong> (German skits: your own questions, checked by Engine 2 with a simple count), plus the spin settings. Each student chooses their course once, the first time they open ECS; after that they only see that course. To change it they send a request, which you accept or reject under Course change requests.</p>
+      <p>Each assignment sets whether the ECS Rule is <strong>ON</strong> (historical simulations: questions by the room-address rule, checked against the corpus map) or <strong>OFF</strong> (German skits: your own questions, checked by Engine 2 and weighed by the 36-room rule), plus the spin settings. Each student chooses their course once, the first time they open ECS; after that they only see that course. To change it they send a request, which you accept or reject under Course change requests.</p>
       {list === null ? <p>Loading…</p> : !list.length ? <p>No assignments yet. Drafts without one run with the defaults (Rule OFF).</p> : <ul>
         {list.map(row => <li key={row.id}>
-          <strong>{row.name}</strong> · {typeName(row.settings.simulationType)} · Rule {row.rule.toUpperCase()} · {outputsText(row.settings)}{row.rule === 'on' ? ` · level ${row.settings.level || 1}${(row.settings.weights || 'off') !== 'off' ? ` · weights ${row.settings.weights}` : ''}` : ''} · spin factor {row.settings.spinFactor} · tip {row.settings.tipAngle}° · meter {row.settings.showMeter ? 'shown' : 'hidden'} · version {row.version}{row.locked ? ` (locked: ${row.drafts} draft${row.drafts === 1 ? '' : 's'} started)` : ' (open to changes)'}{' '}
+          <strong>{row.name}</strong> · {typeName(row.settings.simulationType)} · Rule {row.rule.toUpperCase()} · {outputsText(row.settings)}{row.rule === 'on' ? ` · level ${row.settings.level || 1}${(row.settings.weights || 'off') !== 'off' ? ` · weights ${row.settings.weights}` : ''}` : ''}{row.rule === 'on' ? ` · spin factor ${row.settings.spinFactor} · tip ${row.settings.tipAngle}°` : ` · strictness ${row.settings.severity ?? 3}`} · meter {row.settings.showMeter ? 'shown' : 'hidden'} · version {row.version}{row.locked ? ` (locked: ${row.drafts} draft${row.drafts === 1 ? '' : 's'} started)` : ' (open to changes)'}{' '}
           {row.locked && <><button type="button" disabled={locked} onClick={() => newVersion(row)}>Start new version</button>{' '}</>}
           <button type="button" disabled={locked} onClick={() => { setForm({ ...row, settings: { ...DEFAULTS, ...row.settings, reportDetail: detailOf({ ...DEFAULTS, ...row.settings }) }, requirements: { ...noRequirements(), ...row.requirements } }); setMessage(''); }}>Edit</button>{' '}
           <button type="button" disabled={locked} onClick={() => remove(row)}>Remove</button>
@@ -108,11 +110,18 @@ export default function AssignmentsAdmin({ disabled, onChange, reloadKey }) {
           <label><input type="checkbox" checked={form.settings.outputMp4AllRecorded} disabled={!form.settings.outputMp4 || !form.settings.outputRecording} aria-describedby="hood-all-recorded-note" onChange={event => setSetting('outputMp4AllRecorded', event.target.checked)} /> Every line recorded before the MP4: students must record all their lines before making the video with their recordings</label>
           <p className="hood-note" id="hood-all-recorded-note">Needs the MP4 and Recording switched on. When it is off, students are only warned, and lines without a recording use the draft voice. The video with the draft voices stays available as a preview either way.</p>
         </fieldset>
-        {slider('spinFactor', 'Spin factor', 0.5, 2, 0.1, v => v.toFixed(1))}
-        {slider('tipAngle', 'Tip angle (degrees)', 30, 60, 1)}
-        {slider('knockSize', 'Knock size', 0.02, 0.2, 0.01, v => v.toFixed(2))}
+        {form.rule === 'off' ? <>
+          {/* Rule OFF runs Will Hasty's 36-room rule (server/ecsRule/scube36): one strictness level replaces the physics sliders. */}
+          <label>Strictness of the top <select value={form.settings.severity ?? 3} aria-describedby="hood-severity-note" onChange={event => setSetting('severity', Number(event.target.value))}>
+            {SEVERITIES.map(([value, text]) => <option key={value} value={value}>{value} · {text}</option>)}</select></label>
+          <p className="hood-note" id="hood-severity-note">How many wrong facts and how much lopsided work the top tolerates before it stops. Empty rooms only make it wobble. A room is filled when every question in it is answered (partly counts, missing does not), so spread the criteria over the rooms in the 5W1H Criteria card.</p>
+        </> : <>
+          {slider('spinFactor', 'Spin factor', 0.5, 2, 0.1, v => v.toFixed(1))}
+          {slider('tipAngle', 'Tip angle (degrees)', 30, 60, 1)}
+          {slider('knockSize', 'Knock size', 0.02, 0.2, 0.01, v => v.toFixed(2))}
+          {slider('partialAsMass', 'Strictness: how much “partly done” counts against the student', 0, 1, 0.1, v => v.toFixed(1))}
+        </>}
         {slider('speed', 'Speed of the spinning top (display only; the physics is the same)', 0.5, 4, 0.5, v => `${v.toFixed(1)}×`)}
-        {slider('partialAsMass', 'Strictness: how much “partly done” counts against the student', 0, 1, 0.1, v => v.toFixed(1))}
         {form.rule === 'on' && <>
           {slider('bothSidesMass', 'Rule ON: mass when both sides of a contested question are shown (0 = neutral, 1 = the old Hastings count)', 0, 1, 0.1, v => v.toFixed(1))}
           {slider('oneSidedMass', 'Rule ON: mass when only one side is shown (it is always a gap in the log)', 0, 1, 0.1, v => v.toFixed(1))}

@@ -34,3 +34,13 @@ test('a steady top only circles; a conflict still adds a little nod', () => {
   expect(untrueFromBalance({ R: 1.6, knocks: 0 })).toBeCloseTo(0.267, 2);
   expect(balanceText({ R: 2.45, rule: 'on' })).toBe('Balance 2.45 from your tagged entries, steady: it only circles.');
 });
+
+test("Rule OFF with Will Hasty's 36-room rule: the top's strain and wobble set the nod", async () => {
+  const top = { state: 'Untrued', strain_percent: 40, wobble_deg: 2.75, lean_toward: ['How'], warning: false };
+  const state = await loadStudentBalance(getter({ '/api/workspace/assignment': assignment('off'), '/api/engine2/result': { result: { counts: { links: 5, mass: 4, knocks: 3 }, top }, stale: false } }));
+  expect(state.top).toBe(top);
+  expect(untrueFromBalance(state)).toBeCloseTo(0.4, 6);
+  expect(untrueFromBalance({ top: { ...top, state: 'Stopped' } })).toBe(1);
+  expect(untrueFromBalance({ top: { ...top, state: 'Trued' } })).toBe(0);
+  expect(balanceText(state)).toBe('The top wobbles (strain 40%, leaning toward How?). From your last worksheet check.');
+});

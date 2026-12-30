@@ -93,3 +93,18 @@ test('the Corpus Space has one Prompt window under it with both prompts', async 
   expect(headings.indexOf('Prompt window')).toBe(headings.indexOf('Corpus Space') + 1);
   expect(headings.indexOf('Generate 5W1H criteria')).toBe(headings.indexOf('Prompt window') + 1);
 });
+
+test("Rule OFF: each criterion has a Room among its face's six (never itself or its opposite), saved with the criteria", async () => {
+  const calls = open(base({ who: [{ id: 'w1', text: 'Wer ist Alice?', visible: true }, { id: 'w2', text: 'Wer hilft ihr?', visible: true, place: 'inverse' }] }));
+  const room = await screen.findByRole('combobox', { name: 'Room of who criterion 1' });
+  expect(room).toHaveValue('pure');
+  expect(screen.getByRole('combobox', { name: 'Room of who criterion 2' })).toHaveValue('inverse');
+  expect(within(room).getAllByRole('option').map(option => option.textContent)).toEqual(['Who (pure)', 'Who + When', 'Who + Where', 'Who + Why', 'Who + How', 'Who inverse']);
+  fireEvent.change(room, { target: { value: 'why' } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Room of who criterion 2' }), { target: { value: 'pure' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  await waitFor(() => expect(calls.some(call => call.url === '/api/admin/project-settings' && call.body)).toBe(true));
+  const saved = calls.find(call => call.url === '/api/admin/project-settings' && call.body).body.settings.criteria.who;
+  expect(saved[0].place).toBe('why');
+  expect('place' in saved[1]).toBe(false);          // pure is the default: not stored
+});

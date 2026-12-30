@@ -146,9 +146,12 @@ app.post(['/api/cycle1/spin', '/api/narrative/spin'], (req, res, next) => {
 const loadCourseSettings = async scope => loadProjectSettings(scope && typeof scope === 'object' && scope.workspaceUser && scope.recordingContext
     ? await assignments.courseIdFor(scope.workspaceUser, scope.recordingContext) : (typeof scope === 'string' ? scope : null));
 // Script first and Generate Script (Engine 2 writes the script; it waits in the AI line like the Spin).
-const scriptFirst = require('./scriptFirst').installScriptFirst(app, db.promise(), { authenticate: authenticateWorkspace, loadSettings: loadCourseSettings,
+// Rule OFF: every face needs a filled room (Will Hasty's 36-room rule) before Generate Script and the Spin. Engine 2 is installed below.
+let engine2Gates = null;
+const requireFilledRooms = req => engine2Gates?.requireFilledRooms(req);
+const scriptFirst = require('./scriptFirst').installScriptFirst(app, db.promise(), { authenticate: authenticateWorkspace, loadSettings: loadCourseSettings, guardRooms: requireFilledRooms,
     assignmentFor: (...args) => assignments.assignmentFor(...args), protection: resourceProtection });
-const cycle1 = require('./cycle1').installCycle1(app, db.promise(), authenticateWorkspace, loadCourseSettings, resourceProtection, { guardSpin: scriptFirst.guardSpin, fixedScript: scriptFirst.fixedScript, courseIdFor: (...args) => assignments.courseIdFor(...args), assignmentFor: (...args) => assignments.assignmentFor(...args) });
+const cycle1 = require('./cycle1').installCycle1(app, db.promise(), authenticateWorkspace, loadCourseSettings, resourceProtection, { guardSpin: scriptFirst.guardSpin, guardRooms: requireFilledRooms, fixedScript: scriptFirst.fixedScript, courseIdFor: (...args) => assignments.courseIdFor(...args), assignmentFor: (...args) => assignments.assignmentFor(...args) });
 // Simulation type 1, Narrative with Visualizations (server/narrative.js): the same faces and inputs as the skit, written as a narrative.
 require('./narrative').installNarrative(app, db.promise(), { authenticate: authenticateWorkspace, loadSettings: loadCourseSettings, protection: resourceProtection,
     assignmentFor: (...args) => assignments.assignmentFor(...args), collectInputs: (...args) => cycle1.collectInputs(...args), storageRoot: cycle1.root });
@@ -157,7 +160,7 @@ const corpusMap = require('./corpusMap').installCorpusMap(app, db.promise(), { a
     levelFor: courseId => assignments.levelFor(courseId) });
 const assignments = require('./assignments').installAssignments(app, db.promise(), { adminGuard: loadProjectSettings.adminGuard, authenticate: authenticateWorkspace, loadCorpusMap: corpusMap.load });
 app.locals.studentCourses = assignments;
-require('./engine2').installEngine2(app, db.promise(), { authenticate: authenticateWorkspace, loadSettings: loadCourseSettings, assignmentFor: assignments.assignmentFor, lockFor: assignments.lockFor, protection: resourceProtection });
+engine2Gates = require('./engine2').installEngine2(app, db.promise(), { authenticate: authenticateWorkspace, loadSettings: loadCourseSettings, assignmentFor: assignments.assignmentFor, lockFor: assignments.lockFor, protection: resourceProtection });
 require('./entries').installEntries(app, db.promise(), { authenticate: authenticateWorkspace, loadSettings: loadCourseSettings, assignmentFor: assignments.assignmentFor, lockFor: assignments.lockFor, loadCorpusMap: corpusMap.load, protection: resourceProtection });
 app.locals.assignmentsReady = assignments.ensure;
 // The criteria a student sees follow the course their draft belongs to.

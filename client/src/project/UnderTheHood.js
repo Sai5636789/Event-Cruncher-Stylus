@@ -11,6 +11,11 @@ import { courseHeaders, getCourse, setCourse } from './courseScope';
 
 const faces = ['who', 'what', 'where', 'when', 'how', 'why'];
 const faceLabel = face => face[0].toUpperCase() + face.slice(1);
+// Rule OFF, 36 rooms (Will Hasty's rule, server/ecsRule/scube36): each criterion sits in a room of its face. Pure is the face alone,
+// a neighbour pairs it with another face (never itself or its opposite), inverse is the face turned around.
+const OPPOSITE = { who: 'what', what: 'who', where: 'when', when: 'where', how: 'why', why: 'how' };
+const roomsOf = face => ['pure', ...['who', 'what', 'when', 'where', 'why', 'how'].filter(other => other !== face && other !== OPPOSITE[face]), 'inverse'];
+const roomLabel = (face, place) => (place === 'pure' ? `${faceLabel(face)} (pure)` : place === 'inverse' ? `${faceLabel(face)} inverse` : `${faceLabel(face)} + ${faceLabel(place)}`);
 
 async function requestSettings({ data, signal } = {}) {
   const response = await fetch('/api/admin/project-settings', {
@@ -67,6 +72,8 @@ export default function UnderTheHood() {
   const [inherited, setInherited] = useState(false);
   const [ownCopies, setOwnCopies] = useState([]);
   const locked = busy || generating || !!regenerating;
+  // Rooms belong to Rule OFF (the default set, with no course chosen, is Rule OFF too). Rule ON places entries through the corpus map.
+  const ruleOff = (courses.find(item => item.id === course)?.rule || 'off') === 'off';
 
   const gotCourses = useCallback(list => {
     setCourses(list || []);
@@ -415,6 +422,7 @@ export default function UnderTheHood() {
                   </div>}
                   {suggestions && <p className="hood-help">{faces.reduce((total, name) => total + (suggestions[name]?.length || 0), 0)} suggestions awaiting review across all worksheets. Select a worksheet tab to review its suggestions.</p>}
                   {!entries.length && <p>No criteria for {faceLabel(face)} yet.</p>}
+                  {ruleOff && !!entries.length && <p className="hood-help">Room: where each criterion sits among the six rooms of {faceLabel(face)} on the top (pure, a pair with a neighbouring face, or inverse). A room with no criterion counts as filled, so only the rooms you ask about can leave the top empty.</p>}
                   {entries.map((entry, index) => (
                     <div className="hood-entry" key={entry.id}>
                       <label htmlFor={'criterion-' + entry.id}>{faceLabel(face)} criterion {index + 1}</label>
@@ -432,6 +440,17 @@ export default function UnderTheHood() {
                           Show to students
                         </label>
                         <span className="hood-visibility">{entry.visible ? 'Visible to students' : 'AI only'}</span>
+                        {ruleOff && <label className="hood-room">Room{' '}
+                          <select value={entry.place || 'pure'} aria-label={`Room of ${face} criterion ${index + 1}`} onChange={event => {
+                            const place = event.target.value;
+                            changeCriteria(rows => rows.map(row => {
+                              if (row.id !== entry.id) return row;
+                              const { place: _old, ...rest } = row;
+                              return place === 'pure' ? rest : { ...rest, place };
+                            }));
+                          }}>
+                            {roomsOf(face).map(place => <option key={place} value={place}>{roomLabel(face, place)}</option>)}
+                          </select></label>}
                         <button type="button" disabled={locked || !entry.text.trim()} onClick={() => regenerate(entry)}
                           aria-label={`Regenerate ${face} criterion ${index + 1}`}>{regenerating === entry.id ? 'Regenerating…' : 'Regenerate'}</button>
                         <button type="button" onClick={() => { discardReplacement(entry.id); changeCriteria(rows => rows.filter(row => row.id !== entry.id)); }}

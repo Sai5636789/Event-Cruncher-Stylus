@@ -91,3 +91,14 @@ test('Report Part 1 as hints or off: no explanations, and the student is told wh
   render(<ReviewPanel compact runKey={0} />);
   await screen.findByText(/turned off the findings/);
 });
+
+test("Rule OFF: the 36-room top's report is shown, with each finding's room and the faces still without a filled room", async () => {
+  const top = { ready_to_generate: false, faces_without_entry: ['Why'], state: 'Untrued', strain_percent: 75, report: { heavier_toward: ['How'], places_still_empty: ['Why / pure'], places_with_wrong_facts: ['Who / pure'], wrong_facts: 1 } };
+  setup({ '/api/engine2/result': () => reply({ result: { ...result([item({ place: 'where' })]), top, detail: 'full' }, stale: false }) });
+  render(<ReviewPanel />);
+  expect(await screen.findByText(/Still no filled room in: Why\?/)).toBeTruthy();
+  expect(screen.getByText(/heavier toward How\?/)).toBeTruthy();
+  expect(screen.getByText(/Rooms still empty: Why \/ pure/)).toBeTruthy();
+  expect(screen.getByText(/Wrong facts \(1\) in: Who \/ pure/)).toBeTruthy();
+  expect(screen.getByText(/room Who \+ Where/)).toBeTruthy();
+});

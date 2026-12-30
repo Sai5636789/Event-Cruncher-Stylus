@@ -38,7 +38,7 @@ test('empty worksheets are missing without asking the AI, and the counts come fr
 });
 
 // --- the routes, with a stand-in database, assignment and judge ---
-function app({ judge, rule = 'off', type, detail, answers = { who: 'Anna und Max fahren nach Berlin.', what: 'Sie besuchen das Museum.' }, skit = {} }) {
+function app({ judge, rule = 'off', type, detail, answers = { who: 'Anna und Max fahren nach Berlin.', what: 'Sie besuchen das Museum.' }, skit = {}, rules = criteria }) {
     const stored = new Map(), asked = [], overrides = new Map();
     const db = {
         query: async () => [[]],
@@ -55,13 +55,13 @@ function app({ judge, rule = 'off', type, detail, answers = { who: 'Anna und Max
     };
     const server = express();
     server.use(express.json());
-    installEngine2(server, db, {
+    const gates = installEngine2(server, db, {
         authenticate: (req, res, next) => { req.workspaceUser = 1; req.recordingContext = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; next(); },
-        loadSettings: async () => ({ settings: { criteria, sourceMaterial: 'Berlin', vocabulary: [] } }),
+        loadSettings: async () => ({ settings: { criteria: rules, sourceMaterial: 'Berlin', vocabulary: [] } }),
         assignmentFor: async () => ({ id: null, name: 'Default', rule, settings: { partialAsMass: 0.5, spinFactor: 1, tipAngle: 45, knockSize: 0.08, showMeter: true, ...(type ? { simulationType: type } : {}), ...(detail ? { reportDetail: detail, outputReport: detail !== 'off' } : {}) } }),
         judge: async messages => { asked.push(messages); return judge(messages); },
     });
-    return { server, asked };
+    return { server, asked, gates };
 }
 const listen = async server => { const s = await new Promise(r => { const x = server.listen(0, () => r(x)); }); return { s, url: `http://127.0.0.1:${s.address().port}/api/engine2` }; };
 const post = (url, path) => fetch(url + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-ECS-Recording-Context': 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }, body: '{}' });
@@ -215,4 +215,48 @@ test('Report Part 1: hints have no explanations, off has no findings (the counts
             if (detail === 'hints') assert.ok((await override.json()).result.items.every(row => !('finding' in row)));
         } finally { s.close(); }
     }
+});
+
+// --- Will Hasty's 36-room rule (Rule OFF): rooms, wrong facts, the top and the gate before the script and the Spin ---
+const sixFaces = { who: 'Anna und Max fahren nach Berlin.', what: 'Sie besuchen das Museum.', when: 'Am Montag im Mai.', where: 'In Berlin am Bahnhof.', why: 'Weil sie Kunst lieben.', how: 'Mit dem Zug und zu Fuss.' };
+const req = { workspaceUser: 1, recordingContext: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' };
+
+test('rooms: a criterion keeps its room, the prompt names it, and wrong facts follow the verdict', () => {
+    const items = buildItems({ why: [{ id: 'w', text: 'Warum, und wer?', visible: true, place: 'who' }, { id: 'x', text: 'Warum?', visible: true, place: 'how' }] });
+    assert.equal(items.find(i => i.id === 'why:w').place, 'who');
+    assert.equal(items.find(i => i.id === 'why:x').place, undefined);       // How is the opposite of Why: no such room, so pure
+    const sent = JSON.parse(buildMessages({ items, worksheets: {}, sourceMaterial: '' })[1].content).items;
+    assert.equal(sent.find(i => i.id === 'why:w').room, 'Why + Who');
+    assert.equal(sent.find(i => i.id === 'who:answer').room, 'Who + pure');
+    const judged = validateJudgement({ items: [{ id: 'a', verdict: 'wrong', wrong_facts: 0, finding: '' }, { id: 'b', verdict: 'done', wrong_facts: 4, finding: '' }] }, [{ id: 'a' }, { id: 'b' }]);
+    assert.equal(judged.get('a').wrongFacts, 1);
+    assert.equal(judged.get('b').wrongFacts, 0);
+});
+
+test('check: the result carries the top, and Report Part 1 hints hide which rooms have wrong facts', async () => {
+    const full = app({ judge: good }), a = await listen(full.server);
+    const hints = app({ judge: good, detail: 'hints' }), b = await listen(hints.server);
+    try {
+        const { result } = await (await post(a.url, '/check')).json();
+        assert.equal(result.top.ready_to_generate, false);
+        assert.deepEqual(result.top.faces_without_entry.sort(), ['How', 'When', 'Where', 'Why']);
+        assert.deepEqual(result.top.report.places_with_wrong_facts, ['What / pure']);
+        const hinted = (await (await post(b.url, '/check')).json()).result;
+        assert.equal(hinted.top.report.places_with_wrong_facts, undefined);
+        assert.ok(hinted.top.report.places_still_empty.includes('Why / pure'));
+    } finally { a.s.close(); b.s.close(); }
+});
+
+test('gate: no filled room in a face blocks the script and the Spin; a full set passes without asking the AI again', async () => {
+    const some = app({ judge: good });
+    await assert.rejects(some.gates.requireFilledRooms(req), error => error.status === 409 && error.code === 'ROOMS_EMPTY' && error.missing.includes('why') && /Still no filled room in: .*Why\?/.test(error.message));
+    assert.equal(some.asked.length, 1);                                    // the gate ran the check itself
+    const done = async messages => ({ items: JSON.parse(messages[1].content).items.map(i => ({ id: i.id, verdict: 'done', wrong_facts: 0, finding: 'Ok.' })) });
+    const all = app({ judge: done, answers: sixFaces });
+    await all.gates.requireFilledRooms(req);
+    await all.gates.requireFilledRooms(req);
+    assert.equal(all.asked.length, 1);                                     // the second time it used the stored check
+    const on = app({ judge: done, rule: 'on', answers: {} });
+    await on.gates.requireFilledRooms(req);                               // Rule ON keeps its own rule
+    assert.equal(on.asked.length, 0);
 });

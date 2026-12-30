@@ -2,6 +2,7 @@ const { courseExists, NO_COURSE } = require('./courseExists');
 const PROJECT = { id: 'ecs', name: 'ECS Workspace' };
 const FACES = ['who', 'what', 'where', 'when', 'how', 'why'];
 const SETTINGS_PATH = '/api/admin/project-settings';
+const { validPlace } = require('./ecsRule/scube36');
 
 function emptySettings() {
     return {
@@ -46,7 +47,9 @@ function normalizeSettings(value) {
         for (const entry of entries) {
             if (!entry || !validId(entry.id) || !validText(entry.text, 500) ||
                 !entry.text.trim() || typeof entry.visible !== 'boolean') return null;
-            normalized.criteria[face].push({ id: entry.id, text: entry.text.trim(), visible: entry.visible });
+            // The room of the criterion (Rule OFF, 36 rooms): pure when left out, else inverse or one of the face's four neighbours.
+            if (entry.place !== undefined && !validPlace(face, entry.place)) return null;
+            normalized.criteria[face].push({ id: entry.id, text: entry.text.trim(), visible: entry.visible, ...(entry.place && entry.place !== 'pure' ? { place: entry.place } : {}) });
         }
     }
     for (const entry of vocabulary) {

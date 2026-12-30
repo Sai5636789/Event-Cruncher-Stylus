@@ -65,7 +65,7 @@ function installCycle1(app, db, authenticate, loadSettings, protection, options 
         await db.query('DELETE FROM cycle1_projects WHERE current_version = 0 AND busy_token IS NULL');
     })().catch(error => { ready = null; throw error; }));
     const location = key => { if (!/^[a-f0-9-]{36}\.(wav|pptx|mp4|png|jpg)$/.test(key || '')) problem(500, 'Invalid stored asset.'); return path.join(root, key); };
-    const route = handler => async (req, res) => { try { await handler(req, res); } catch (error) { console.error('Cycle 1:', error.code || error.name); if (!res.headersSent) res.status(error.status || 503).json({ error: error.status ? error.message : 'Cycle 1 could not finish this step. Your last valid saved draft is unchanged. Please retry.', ...(error.retryable === false ? { retryable: false } : {}), ...(['OUTPUT_OFF', 'FACES_EMPTY', 'FACES_LOCKED'].includes(error.code) ? { code: error.code } : {}), ...(Array.isArray(error.missing) ? { missing: error.missing } : {}) }); } };
+    const route = handler => async (req, res) => { try { await handler(req, res); } catch (error) { console.error('Cycle 1:', error.code || error.name); if (!res.headersSent) res.status(error.status || 503).json({ error: error.status ? error.message : 'Cycle 1 could not finish this step. Your last valid saved draft is unchanged. Please retry.', ...(error.retryable === false ? { retryable: false } : {}), ...(['OUTPUT_OFF', 'FACES_EMPTY', 'FACES_LOCKED', 'ROOMS_EMPTY'].includes(error.code) ? { code: error.code } : {}), ...(Array.isArray(error.missing) ? { missing: error.missing } : {}) }); } };
     app.use('/api/cycle1', authenticate, (req, res, next) => {
         res.set('Cache-Control', 'no-store');
         // Media elements cannot attach the tab header; the cookie still authenticates them.
@@ -297,6 +297,7 @@ function installCycle1(app, db, authenticate, loadSettings, protection, options 
         const worksheets = Object.fromEntries(FACES.map(face => [face, answers.find(a => a.face === face)?.answer || '']));
         // Every face needs at least 5 words or an attached file (the skit and the narrative Spin both come through here).
         await requireAllFaces(db, req.workspaceUser, req.recordingContext);
+        if (options.guardRooms) await options.guardRooms(req);   // Rule OFF: a filled room in every face (ecsRule/scube36)
         const required = FACES.filter(face => worksheets[face].trim());   // the German and topic checks read every face that has text
         const [preview] = await db.execute('SELECT snapshot FROM recording_tab_previews WHERE workspace_id = ? AND context_id = ?', [req.workspaceUser, req.recordingContext]);
         const linkedRecording = preview[0] ? parse(preview[0].snapshot) : null;

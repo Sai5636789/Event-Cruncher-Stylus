@@ -6,7 +6,7 @@ import ScriptFirstPanel from '../cycle1/ScriptFirstPanel';
 import WorksheetEditor from '../project/WorksheetEditor';
 import WorksheetGuidance from '../project/WorksheetGuidance';
 import { requestedFace, faceSearch } from './faceUrl';
-import { loadStudentBalance, untrueFromBalance, balanceText } from '../spin/studentBalance';
+import { loadStudentBalance, untrueFromBalance, balanceText, nods } from '../spin/studentBalance';
 import { FACE_NORMALS, VIEW, afterTip, orientation, pitchFromDrag, springBack, squareFace, tilt, tips, camera as topCamera } from '../spin/topView';
 import React, { useEffect, useRef, useState } from "react";
 import * as XLSX from "xlsx";
@@ -2131,7 +2131,7 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
         onMouseDown={handleContainerMouseDown}
         onClick={handleContainerClick}
       />
-      {studentBalance && <p className={`cosmos-balance${studentBalance.R >= 2 ? '' : ' cosmos-balance-nod'}`} role="status">{balanceText(studentBalance)}</p>}
+      {studentBalance && <p className={`cosmos-balance${nods(studentBalance) ? ' cosmos-balance-nod' : ''}`} role="status">{balanceText(studentBalance)}</p>}
 
       {/* Quadrant hover tooltip */}
       {hoveredQuadrant !== null && (

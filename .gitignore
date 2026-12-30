@@ -39,3 +39,4 @@ yarn-error.log*
 
 # Persistent Cycle 1 media is local data, never source.
 server/data/
+__pycache__/

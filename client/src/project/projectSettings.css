@@ -67,6 +67,7 @@
 .hood-entry { border: 1px solid #d6dfe3; border-radius: 5px; padding: .8rem; display: grid; gap: .6rem; }
 .hood-toggle { display: inline-flex; gap: .4rem; align-items: center; }
 .hood-visibility { font-size: .86rem; color: #485e69; }
+.hood-room { display: inline-flex; gap: .35rem; align-items: center; font-size: .9rem; }
 .hood-vocabulary-row { grid-template-columns: 1fr 2fr auto; align-items: end; }
 .hood-vocabulary-row input { display: block; margin-top: .3rem; }
 .hood-face-nav { display: flex; flex-wrap: wrap; gap: .5rem; }
