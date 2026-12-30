@@ -7,6 +7,7 @@ jest.mock('../project/workspaceFetch', () => ({ workspaceFetch: jest.fn(), works
 jest.mock('../project/recordingTab', () => ({ getRecordingContext: () => 'tab-1' }));
 jest.mock('../review/ReviewPanel', () => () => <div>Engine 2 panel</div>);
 jest.mock('./ScriptFirstPanel', () => () => null);
+jest.mock('./FinalizePanel', () => () => null);
 jest.mock('./VersionList', () => () => <div>Versions list</div>);
 jest.mock('./DeckEditor', () => ({ onRecord, recordKey }) => <div>Deck (record windows closed: {recordKey}){onRecord && <button type="button" onClick={onRecord}>Record from the MP4 steps</button>}</div>);
 jest.mock('./RecordLines', () => ({ onClose }) => <div role="dialog" aria-label="Record your lines"><button type="button" onClick={onClose}>Close recording</button></div>);

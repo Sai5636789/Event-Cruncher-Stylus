@@ -98,6 +98,9 @@ function installDrafts(app, db, authenticate, options = {}) {
     // being generated right now, the rest is removed by the next storage cleanup.
     app.delete('/api/drafts/:id', authenticate, route(async (req, res) => {
         const id = draftId(req, res); if (!id) return;
+        // A final draft is handed-in work: it is deleted only after Unlock (server/finalize.js).
+        const final = await require('./finalize').finalOf(db, req.workspaceUser, id);
+        if (final) return res.status(409).json({ error: `This draft is final (version ${final.version}). Unlock it before deleting it.`, code: 'DRAFT_FINAL' });
         const [result] = await db.execute('UPDATE workspace_drafts SET deleted_at = CURRENT_TIMESTAMP WHERE workspace_id = ? AND id = ? AND deleted_at IS NULL', [req.workspaceUser, id]);
         if (!result.affectedRows) return res.status(404).json({ error: 'Draft not found.' });
         let cleared = true;

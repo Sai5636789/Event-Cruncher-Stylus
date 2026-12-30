@@ -688,6 +688,50 @@ function installCycle1(app, db, authenticate, loadSettings, protection, options 
         try { res.json(await video.step(p, loadDeck, current, voices, stop.signal)); }
         finally { await release(p.id, token); }
     }));
-    return { ensure, root, takes, video, collectInputs };
+    // Finalize (server/finalize.js): what this draft's final package needs and holds, for its current version.
+    // checklist: [{ key, ok, label, todo }]; files: [{ name, path }] or [{ name, data }]. Nothing is made here: missing files are named.
+    async function finalParts(req) {
+        await ensure();
+        const [tabs] = await db.execute('SELECT project_id FROM cycle1_tabs WHERE workspace_id = ? AND context_id = ?', [req.workspaceUser, req.recordingContext]);
+        if (!tabs.length) return { kind: 'skit', projectId: null, version: 0, checklist: [{ key: 'skit', ok: false, label: 'A skit', todo: 'Make your skit with Spin first.' }], files: [] };
+        const p = await project(req, tabs[0].project_id);
+        if (!p.current_version) return { kind: 'skit', projectId: p.id, version: 0, checklist: [{ key: 'skit', ok: false, label: 'A skit', todo: 'Make your skit with Spin first.' }], files: [] };
+        const outputs = await outputsFor(p), current = await version(p), script = current.script;
+        const checklist = [], files = [];
+        const names = new Map((script.cast || []).map(speaker => [speaker.id, speaker.name]));
+        checklist.push({ key: 'approved', ok: p.reviewed_version === p.current_version, label: 'Skit approved', todo: 'Approve the skit in Review draft.' });
+        const text = [script.title, '', ...script.scenes.flatMap(scene => [`${scene.order}. ${scene.title}`, scene.setting || '', ...scene.lines.map(line => `${names.get(line.speakerId) || 'Speaker'}: ${line.text}`), ''])].join('\n');
+        files.push({ name: 'skit-script.txt', data: Buffer.from(text, 'utf8') });
+        const stored = async id => { const [rows] = await db.execute("SELECT storage_key FROM cycle1_assets WHERE id = ? AND project_id = ? AND status = 'ready'", [id, p.id]); return rows[0]?.storage_key || null; };
+        if (outputs.pptx) {
+            const deck = await loadDeck(p, current), key = deck.view.pptx && await stored(deck.view.pptx);
+            checklist.push({ key: 'pptx', ok: !!key, label: 'PowerPoint made', todo: 'Make the PowerPoint in the PowerPoint window.' });
+            if (key) files.push({ name: 'skit.pptx', path: location(key) });
+        }
+        let lines = [];
+        if (outputs.recording) {
+            ({ lines } = await takes.overview(p, outputs));
+            if (outputs.allRecorded) {
+                const left = lines.filter(line => line.status !== 'recorded').length;
+                checklist.push({ key: 'recordings', ok: !left, label: 'Every line recorded', todo: `Record ${left} more line${left === 1 ? '' : 's'} in Record your lines.` });
+            }
+        }
+        if (outputs.mp4) {
+            const status = await video.status(p, loadDeck, current);
+            // With recordings on, the video with the students' own voices; the draft-voice video counts only when the course allows it.
+            const voices = outputs.allRecorded || (outputs.recording && status.mine.video) ? 'mine' : 'draft';
+            const key = status[voices].video && await stored(status[voices].video);
+            checklist.push({ key: 'mp4', ok: !!key, label: 'MP4 made', todo: 'Make the MP4 with Create MP4 in the PowerPoint window.' });
+            if (key) files.push({ name: voices === 'mine' ? 'skit-with-our-voices.mp4' : 'skit-draft-voices.mp4', path: location(key) });
+        }
+        // The chosen take of each line (only takes that still match the line's words), named by scene, line and speaker.
+        if (lines.length) {
+            const order = new Map(script.scenes.flatMap(scene => scene.lines.map((line, i) => [line.id, `scene${scene.order}-line${String(i + 1).padStart(2, '0')}`])));
+            const chosen = lines.map(line => ({ line, take: line.takes.find(t => t.chosen && !t.outdated) })).filter(row => row.take);
+            for (const { line, take } of chosen) files.push({ name: `recordings/${order.get(line.lineId) || line.lineId}-${String(line.speaker || 'speaker').replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 40)}.wav`, path: takes.takeFile(take.id) });
+        }
+        return { kind: 'skit', projectId: p.id, version: p.current_version, title: script.title, checklist, files };
+    }
+    return { ensure, root, takes, video, collectInputs, finalParts };
 }
 module.exports = { installCycle1, SCHEMA };

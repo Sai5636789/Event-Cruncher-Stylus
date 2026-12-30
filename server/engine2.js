@@ -301,7 +301,16 @@ function installEngine2(app, db, { authenticate, loadSettings, assignmentFor, lo
             res.json({ result: await present(req, raw, worksheets, assignment) });
         } catch (error) { console.error('Engine 2:', error.code || error.name); send(res, {}); }
     });
-    return { requireFilledRooms };
+    // Finalize: the check of the final version as the student may see it (Rule OFF), or null (Rule ON has no worksheet check).
+    // Reuses the stored check when nothing changed since; otherwise Engine 2 checks the final worksheets and skit now.
+    async function finalResult(req) {
+        await ensure();
+        const { assignment } = await inputs(req);
+        if (assignment.rule === 'on') return null;
+        const { raw, worksheets } = await check(req);
+        return present(req, raw, worksheets, assignment);
+    }
+    return { requireFilledRooms, finalResult };
 }
 
 module.exports = { applyOverrides, forStudent, withTop, installEngine2, buildItems, buildMessages, validateJudgement, assemble, createJudge, FACES };

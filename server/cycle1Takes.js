@@ -160,7 +160,7 @@ function installTakes(app, { db, root, route, problem, project, version, outputs
         const data = await overview(p, await outputsFor(p));
         return new Map(data.lines.filter(l => l.status === 'recorded').map(l => { const take = l.takes.find(t => t.chosen); return [l.lineId, { id: take.id, file: location(`take-${take.id}.wav`) }]; }));
     }
-    return { ensure, filesOf, chosenTakes, overview };
+    return { ensure, filesOf, chosenTakes, overview, takeFile: id => location(`take-${id}.wav`) };
 }
 
 module.exports = { installTakes, SCHEMA, MAX_SECONDS, MAX_TAKES, textHash };

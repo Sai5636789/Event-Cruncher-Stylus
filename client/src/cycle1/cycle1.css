@@ -141,3 +141,9 @@
 .draft-log-what { font-weight: 600; overflow-wrap: anywhere; }
 .draft-log-text { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.5rem; margin-top: 0.25rem; }
 .draft-log-text p { margin: 0.1rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.95rem; }
+/* Finalize (item 9) */
+.finalize { margin: 10px 0; padding: 10px 12px; border: 1px solid #cfc7b6; border-radius: 8px; }
+.finalize-done { background: #eef7f5; border-color: #2a9d8f; }
+.finalize-check ul { list-style: none; padding: 0; margin: 6px 0; }
+.finalize-ok { color: #1f6f66; }
+.finalize-todo { color: #b3261e; }

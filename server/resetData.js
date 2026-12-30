@@ -20,6 +20,7 @@ const OWNED = [
     ['engine2_overrides', 'workspace_id'],         // the student's own changes to Engine 2's findings
     ['engine2_results', 'workspace_id'],            // the last worksheet check of each draft
     ['draft_activity', 'workspace_id'],             // the full log of each draft (item 6)
+    ['draft_final', 'workspace_id'],                // final drafts and their packages (item 9)
     ['workspace_drafts', 'workspace_id'],
 ];
 const parse = value => typeof value === 'string' ? JSON.parse(value) : value;
@@ -46,6 +47,8 @@ function installResetData(app, db, authenticate, options = {}) {
             const [narratives] = await db.execute(`SELECT id FROM narrative_projects${account === null ? '' : ' WHERE workspace_id = ?'}`, params);
             for (const row of narratives) for (const key of await require('./narrative').filesOf(db, row.id)) keys.add(key);
         } catch (error) { missing(error); }
+        if (account !== null) for (const key of await require('./finalize').finalFiles(db, { workspaceId: account })) keys.add(key);
+        else { try { const [rows] = await db.execute('SELECT zip_key FROM draft_final'); rows.forEach(row => row.zip_key && keys.add(row.zip_key)); } catch (error) { missing(error); } }
         return [...keys].filter(key => STORED.test(key));
     }
     async function busy(account) {

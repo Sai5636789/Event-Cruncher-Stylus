@@ -341,7 +341,22 @@ function installNarrative(app, db, { authenticate, loadSettings, protection, ass
             res.json({ cleared: 1 });
         } finally { await release(p.id, token); }
     }));
-    return { ensure };
+    // Finalize (server/finalize.js): what this draft's final package needs and holds. Nothing is made here.
+    async function finalParts(req) {
+        await ensure();
+        const p = await current(req);
+        if (!p || !p.current_version) return { kind: 'narrative', projectId: p?.id || null, version: 0, checklist: [{ key: 'narrative', ok: false, label: 'A narrative', todo: 'Make your narrative with Spin first.' }], files: [] };
+        const v = await version(p), made = plan(p, v, await assetsOf(p)), checklist = [], files = [];
+        checklist.push({ key: 'approved', ok: p.approved_version === p.current_version, label: 'Narrative approved', todo: 'Approve the narrative.' });
+        for (const kind of ['docx', 'pdf']) {
+            const asset = made.docs[kind], ok = asset?.status === 'ready' && !!asset.storage_key;
+            checklist.push({ key: kind, ok, label: kind === 'docx' ? 'Word file made' : 'PDF made', todo: 'Make the Word and PDF files of the narrative.' });
+            if (ok) files.push({ name: `narrative.${kind}`, path: location(asset.storage_key) });
+        }
+        files.unshift({ name: 'narrative.txt', data: Buffer.from(textOf(v.narrative), 'utf8') });
+        return { kind: 'narrative', projectId: p.id, version: p.current_version, title: v.narrative.title, checklist, files };
+    }
+    return { ensure, finalParts };
 }
 
 // Every stored file of a narrative: its pictures, Word and PDF files, and the copies of the student's worksheet pictures.

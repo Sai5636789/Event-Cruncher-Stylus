@@ -5,6 +5,7 @@ import DraftLog, { loadFullLog } from './DraftLog';
 import ScriptFirstPanel from './ScriptFirstPanel';
 import DeckEditor from './DeckEditor';
 import VersionList from './VersionList';
+import FinalizePanel from './FinalizePanel';
 import RecordLines from './RecordLines';
 import NarrativeWorkspace from './NarrativeWorkspace';
 import './cycle1.css';
@@ -222,7 +223,8 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
   const names = Object.fromEntries((script?.cast || []).map(speaker => [speaker.id, speaker.name]));
   const originals = Object.fromEntries(allLines(state?.original).map(line => [line.id, line.text]));
   // Students keep working while the slides are made; their steps wait for the current build step.
-  const disabled = busy || (!!project?.busy && !building);
+  const [final, setFinal] = useState(null);        // Finalize: a final draft is read-only (the server refuses changes too)
+  const disabled = busy || (!!project?.busy && !building) || !!final;
   const approved = !!script && project.reviewedVersion === project.version;
   // Going to a version that is only a draft closes the PowerPoint window: a draft has no PowerPoint until it is approved.
   useEffect(() => {
@@ -250,6 +252,7 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
     </div>
     <p role="status">{project?.busy ? 'A saved draft operation is running. Checking its status…' : status}</p>
     {error && <p role="alert" className="cycle1-error">{error}</p>}
+    {script && <FinalizePanel version={project.version} refreshKey={`${project.reviewedVersion}:${state.build?.pptx || ''}:${(state.exports || []).length}`} disabled={busy || !!project?.busy} onFinal={setFinal} />}
     {script && <div className="cycle1-views" role="group" aria-label="What to show">
       <button type="button" aria-pressed={shownView === 'skit'} className={shownView === 'skit' ? 'cycle1-view-on' : ''} onClick={() => setView('skit')}>Original skit</button>
       {reportOn && <button type="button" aria-pressed={shownView === 'check'} className={shownView === 'check' ? 'cycle1-view-on' : ''} onClick={() => setView('check')}>Engine 2 result{engineBusy ? ' (checking…)' : ''}</button>}

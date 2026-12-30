@@ -9,6 +9,7 @@ jest.mock('../project/workspaceFetch', () => ({ workspaceFetch: jest.fn(), works
 jest.mock('../project/recordingTab', () => ({ getRecordingContext: () => 'tab-1' }));
 jest.mock('../review/ReviewPanel', () => ({ runKey }) => <div>Engine 2 panel, run {runKey}</div>);
 jest.mock('./ScriptFirstPanel', () => () => null);
+jest.mock('./FinalizePanel', () => () => null);
 const { workspaceFetch } = require('../project/workspaceFetch');
 
 const narrative = { kind: 'narrative', title: 'Ein Tag in Gainesville', sections: [

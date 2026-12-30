@@ -3,6 +3,7 @@ import { workspaceFetch, workspaceUrl } from '../project/workspaceFetch';
 import { requestError, whenFree } from '../project/whenFree';
 import ReviewPanel from '../review/ReviewPanel';
 import DraftLog, { loadFullLog } from './DraftLog';
+import FinalizePanel from './FinalizePanel';
 import { who, when } from './changeLog';
 import './cycle1.css';
 
@@ -130,7 +131,8 @@ const NarrativeWorkspace = forwardRef(function NarrativeWorkspace({ spinBlocked,
     return () => document.removeEventListener('keydown', key);
   }, [open]);
 
-  const disabled = busy || building || !!project?.busy;
+  const [final, setFinal] = useState(null);        // Finalize: a final draft is read-only (the server refuses changes too)
+  const disabled = busy || building || !!project?.busy || !!final;
   const fileUrl = (id, preview) => workspaceUrl(`/api/narrative/projects/${project.id}/assets/${id}${preview ? '?preview=1' : ''}`);
   // The version and build step are part of the address, so a picture drawn again after an edit is not shown from the browser's memory.
   const pictureUrl = section => { const url = new URL(workspaceUrl(`/api/narrative/projects/${project.id}/pictures/${section.id}`), window.location.origin); url.searchParams.set('v', `${project.version}-${shot}`); return url.toString(); };
@@ -150,6 +152,7 @@ const NarrativeWorkspace = forwardRef(function NarrativeWorkspace({ spinBlocked,
     </div>
     <p role="status">{project?.busy && !building ? 'A saved narrative step is running. Wait a moment, then try again.' : status}</p>
     {error && <p role="alert" className="cycle1-error">{error}</p>}
+    {narrative && !editing && <FinalizePanel version={project.version} refreshKey={`${project.approvedVersion}:${build?.docx || ''}:${build?.pdf || ''}`} disabled={busy || building || !!project?.busy} onFinal={setFinal} />}
     {approved && build?.done && <p className="narrative-files">Your files (version {project.version}): <a href={fileUrl(build.docx)}>Download Word</a> · <a href={fileUrl(build.pdf)}>Download PDF</a> · <a href={fileUrl(build.pdf, true)} target="_blank" rel="noreferrer">Open the PDF</a></p>}
     {narrative && !build?.images && approved && <p className="cycle1-muted">The picture service is not configured, so only your own worksheet pictures are used.</p>}
     {narrative && !editing && <div className="cycle1-views" role="group" aria-label="What to show">

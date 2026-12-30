@@ -4,9 +4,9 @@ const path = require('node:path');
 // Everything a draft saves, keyed by (workspace, draft id). Its skit (cycle1_projects) and the voice takes are
 // removed separately below, because a skit can be opened in more than one draft.
 const DRAFT_TABLES = ['worksheet_tab_answers', 'worksheet_tab_files', 'recording_tab_drafts', 'recording_tab_previews',
-    'cycle1_tabs', 'draft_assignments', 'skit_script_state', 'ecs_entries', 'engine2_results', 'engine2_overrides', 'draft_activity'];
+    'cycle1_tabs', 'draft_assignments', 'skit_script_state', 'ecs_entries', 'engine2_results', 'engine2_overrides', 'draft_activity', 'draft_final'];
 // Only files ECS itself named: audio, PPTX, MP4, pictures, recorded takes and video pieces.
-const STORED = /^(take-)?[a-f0-9-]{36}\.(wav|pptx|mp4|png|jpg|docx|pdf)$/;
+const STORED = /^((take-)?[a-f0-9-]{36}\.(wav|pptx|mp4|png|jpg|docx|pdf)|final-[a-f0-9-]{36}\.zip)$/;   // final-<id>.zip: the final package (finalize.js)
 const parse = value => typeof value === 'string' ? JSON.parse(value) : value;
 const missing = error => { if (error.code !== 'ER_NO_SUCH_TABLE') throw error; };
 const list = ids => ids.map(() => '?').join(', ');
@@ -59,6 +59,7 @@ async function purgeDraft(db, root, workspaceId, contextId) {
     } catch (error) { missing(error); }
     const files = await skitFiles(db, projects);
     if (narrative) files.push(...await require('./narrative').filesOf(db, narrative.id));
+    files.push(...await require('./finalize').finalFiles(db, { workspaceId, contextId }));
 
     const removed = {};
     const remove = async (name, sql, params) => {

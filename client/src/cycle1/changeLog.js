@@ -13,8 +13,9 @@ export function describeEntry(entry, noun = 'skit') {
     case 'approve': return `Approved the ${noun}`;
     case 'revert': return `Went to ${entry.after} (from ${entry.before})`;
     case 'delete': return `Deleted ${entry.before} (“${entry.after}”)`;
-    case 'script': return `${entry.slide} (Review draft): ${field} “${entry.before}” → “${entry.after}”`;
-    case 'edit': return `${entry.slide}: ${field} “${entry.before}” → “${entry.after}”`;
+    // The skit's own log calls the slide `slide`; the full log (GET /api/drafts/log) calls it `label`.
+    case 'script': return `${entry.slide ?? entry.label} (Review draft): ${field} “${entry.before}” → “${entry.after}”`;
+    case 'edit': return `${entry.slide ?? entry.label}: ${field} “${entry.before}” → “${entry.after}”`;
     default: return entry.action;
   }
 }
@@ -65,6 +66,8 @@ export function describeActivity(entry) {
     case 'docx': return 'Made the Word file';
     case 'pdf': return 'Made the PDF';
     case 'cleared': return `Cleared the ${entry.note === 'narrative' ? 'narrative' : 'skit'}${entry.label ? ` ${quote(entry.label)}` : ''} (${entry.before})`;
+    case 'final': return `Agreed that version ${entry.version} is final`;
+    case 'unlocked': return `Unlocked the final version ${entry.version}`;
     default: return entry.action;
   }
 }

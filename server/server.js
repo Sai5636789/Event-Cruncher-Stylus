@@ -102,6 +102,8 @@ const resourceProtection = createRequestProtection(db.promise(), {
         return req.workspaceUser && tab && /^[0-9a-f-]{36}$/i.test(tab) ? assignments.courseIdFor(req.workspaceUser, tab) : null;
     },
 });
+// Finalize (item 9): a final draft is read-only. One check in front of every route that changes a draft (server/finalize.js).
+app.use(require('./finalize').refuseWhenFinal(db.promise(), authenticateWorkspace));
 installSpeechActs(app, db.promise(), authenticateWorkspace);
 workspaceIdentity.installDevLogin(app);
 require('./workspaceOpen').installWorkspaceOpen(app, workspaceIdentity);
@@ -153,7 +155,7 @@ const scriptFirst = require('./scriptFirst').installScriptFirst(app, db.promise(
     assignmentFor: (...args) => assignments.assignmentFor(...args), protection: resourceProtection });
 const cycle1 = require('./cycle1').installCycle1(app, db.promise(), authenticateWorkspace, loadCourseSettings, resourceProtection, { guardSpin: scriptFirst.guardSpin, guardRooms: requireFilledRooms, fixedScript: scriptFirst.fixedScript, courseIdFor: (...args) => assignments.courseIdFor(...args), assignmentFor: (...args) => assignments.assignmentFor(...args) });
 // Simulation type 1, Narrative with Visualizations (server/narrative.js): the same faces and inputs as the skit, written as a narrative.
-require('./narrative').installNarrative(app, db.promise(), { authenticate: authenticateWorkspace, loadSettings: loadCourseSettings, protection: resourceProtection,
+const narrative = require('./narrative').installNarrative(app, db.promise(), { authenticate: authenticateWorkspace, loadSettings: loadCourseSettings, protection: resourceProtection,
     assignmentFor: (...args) => assignments.assignmentFor(...args), collectInputs: (...args) => cycle1.collectInputs(...args), storageRoot: cycle1.root });
 // Per-assignment rule switch, the Rule OFF judge (Engine 2), the corpus map (Rule ON) and entry tagging.
 const corpusMap = require('./corpusMap').installCorpusMap(app, db.promise(), { adminGuard: loadProjectSettings.adminGuard, loadSettings: loadProjectSettings, protection: resourceProtection,
@@ -161,6 +163,9 @@ const corpusMap = require('./corpusMap').installCorpusMap(app, db.promise(), { a
 const assignments = require('./assignments').installAssignments(app, db.promise(), { adminGuard: loadProjectSettings.adminGuard, authenticate: authenticateWorkspace, loadCorpusMap: corpusMap.load });
 app.locals.studentCourses = assignments;
 engine2Gates = require('./engine2').installEngine2(app, db.promise(), { authenticate: authenticateWorkspace, loadSettings: loadCourseSettings, assignmentFor: assignments.assignmentFor, lockFor: assignments.lockFor, protection: resourceProtection });
+// Finalize (item 9): Agree, the lock and one ZIP with everything handed in.
+require('./finalize').installFinalize(app, db.promise(), { authenticate: authenticateWorkspace, assignmentFor: assignments.assignmentFor, engine2: engine2Gates,
+    parts: { skit: cycle1.finalParts, narrative: narrative.finalParts }, root: cycle1.root, protection: resourceProtection });
 require('./entries').installEntries(app, db.promise(), { authenticate: authenticateWorkspace, loadSettings: loadCourseSettings, assignmentFor: assignments.assignmentFor, lockFor: assignments.lockFor, loadCorpusMap: corpusMap.load, protection: resourceProtection });
 app.locals.assignmentsReady = assignments.ensure;
 // The criteria a student sees follow the course their draft belongs to.
