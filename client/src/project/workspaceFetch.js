@@ -9,23 +9,43 @@ const listeners = new Set();
 function publish(patch) { identity = { ...identity, ...patch }; listeners.forEach(listener => listener(identity)); }
 export function getWorkspaceIdentity() { return identity; }
 export function subscribeWorkspaceIdentity(listener) { listeners.add(listener); return () => listeners.delete(listener); }
-export function setWorkspaceIdentity(userId, authMode = 'dev', logoutUrl = null) {
+export function setWorkspaceIdentity(userId, authMode = 'dev', logoutUrl = null, expiresMs = null) {
   if (identity.locked || readLogoutState()) throw new Error('This browser has signed out. Open a new workspace to continue.');
   publish({ userId, authMode, logoutUrl, locked: false, checking: false });
+  watchLoginEnd(expiresMs);
+}
+// When the server says when this login ends, check right then (and so go to sign in) without waiting for a click.
+// Browsers may delay a timer in a background tab by up to about a minute; the check every 15 seconds covers the rest.
+let endTimer = null;
+export function watchLoginEnd(expiresMs, now = Date.now()) {
+  clearTimeout(endTimer); endTimer = null;
+  if (!Number.isFinite(expiresMs)) return;
+  endTimer = setTimeout(() => { endTimer = null; verifyWorkspaceIdentity(); }, Math.min(Math.max(expiresMs - now + 1000, 0), 2147483647));
 }
 let verificationGeneration = 0;
 // While the login is expired the identity cannot be re-checked, so the page is not hidden (it is the same person's work).
 export function concealWorkspace() { verificationGeneration++; if (identity.userId && !identity.locked && !identity.loginExpired) publish({ checking: true }); }
 function lockWorkspace() { clearInterval(probeTimer); probeTimer = null; clearPrivateWorkspaceStorage(); publish({ locked: true, checking: false, loginExpired: false }); }
 
-// An expired university login is not a sign-out: the page stays open and its work is kept. It shows up as ECS's
-// "login required" answer, or as the proxy redirecting the call to the university login page (ECS never redirects
-// an API call). "Sign in again" opens the login in a new tab; this tab notices when the same person is back.
+// An expired login is not a sign-out. It shows up as ECS's "login required" answer, or as the proxy redirecting
+// the call to the university login page (ECS never redirects an API call). The page then reloads, which opens the
+// sign-in (the Sign in form locally, the university login in production) and comes back to this same page.
+// Only once a minute: if the sign-in does not take, the page stays open with "Sign in again" (a new tab) instead.
 export const LOGIN_RESTORED_EVENT = 'ecs-login-restored';
+const SIGN_IN_TRIED = 'ecs_sign_in_tried_ms';
 let probeTimer = null;
+export function goToSignIn(now = Date.now()) {
+  try {
+    if (now - Number(sessionStorage.getItem(SIGN_IN_TRIED) || 0) < 60000) return false;
+    sessionStorage.setItem(SIGN_IN_TRIED, String(now));
+  } catch (_) { return false; }
+  window.location.reload();
+  return true;
+}
 function markLoginExpired() {
   if (identity.locked || identity.signedOut) return;
   if (!identity.loginExpired) publish({ loginExpired: true, checking: false });
+  if (goToSignIn()) return;
   if (!probeTimer) probeTimer = setInterval(() => { probeLogin(); }, 10000);
 }
 export function loginExpiredError() {
@@ -59,7 +79,7 @@ export const signInAgainUrl = authMode => (authMode === 'shibboleth' ? '/signed-
 export function workspaceUrl(input) {
   const parsed = new URL(input, window.location.origin);
   const localApi = ['localhost', '127.0.0.1'].includes(parsed.hostname) && parsed.port === '4000';
-  const tabDownload = (parsed.hostname === window.location.hostname || localApi) && (/^(?:\/api\/(?:avfiles|descfiles)\/download\/\d+|\/api\/cycle1\/projects\/[^/]+\/assets\/[^/]+)$/.test(parsed.pathname));
+  const tabDownload = (parsed.hostname === window.location.hostname || localApi) && (/^(?:\/api\/(?:avfiles|descfiles)\/download\/\d+|\/api\/cycle1\/projects\/[^/]+\/(?:assets\/[^/]+|takes\/[^/]+\/audio)|\/api\/narrative\/projects\/[^/]+\/(?:assets|pictures)\/[^/]+)$/.test(parsed.pathname));
   if (tabDownload && getRecordingContext()) parsed.searchParams.set('tab', getRecordingContext());
   if ((parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') && parsed.port === '4000') {
     if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
@@ -102,7 +122,9 @@ export async function verifyWorkspaceIdentity() {
       if (generation === verificationGeneration) publish({ checking: true });
       return;
     }
-    if ((await response.json()).userId !== identity.userId) { lockWorkspace(); return; }
+    const body = await response.json();
+    if (body.userId !== identity.userId) { lockWorkspace(); return; }
+    if (body.expiresMs) watchLoginEnd(body.expiresMs);
     if (generation === verificationGeneration && !document.hidden && !identity.locked) publish({ checking: false });
   } catch { if (generation === verificationGeneration && !identity.loginExpired) publish({ checking: true }); }
 }

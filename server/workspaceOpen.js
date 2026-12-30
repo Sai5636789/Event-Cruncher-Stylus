@@ -4,7 +4,7 @@ function installWorkspaceOpen(app, identity) {
         res.set('Cache-Control', 'no-store');
         try {
             const user = await identity.open(req);
-            res.json({ userId: user.id, authMode: identity.mode, ...(identity.mode === 'shibboleth' ? { logoutUrl: identity.logoutPath } : {}) });
+            res.json({ userId: user.id, authMode: identity.mode, ...(req.workspaceExpiresMs ? { expiresMs: req.workspaceExpiresMs } : {}), ...(identity.mode === 'shibboleth' ? { logoutUrl: identity.logoutPath } : {}) });
         } catch (error) { next(error); }
     });
 }

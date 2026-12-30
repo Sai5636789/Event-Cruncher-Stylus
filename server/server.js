@@ -7,6 +7,9 @@ const { createRequestProtection, requestSizeErrors, AI_PATHS, validateAiBody, se
 const cors = require('cors');
 const path = require('path');
 const app = express();
+// Graceful restarts (gracefulShutdown.js): every request goes through this counter; the server object is set below.
+let shutdown = null;
+app.use((req, res, next) => (shutdown ? shutdown.middleware(req, res, next) : next()));
 const AdmZip = require("adm-zip");
 const XLSX = require("xlsx");
 const { PDFParse } = require("pdf-parse");
@@ -83,12 +86,22 @@ const db = mysql.createPool({
     password: mysqlPassword,
     database: mysqlDatabase,
     waitForConnections: true,
-    connectionLimit: 10,
+    // Enough for a class working at once (MySQL allows 151 by default); ECS_DB_POOL changes it. Requests beyond it wait
+    // for a free connection (up to ECS_DB_QUEUE of them) instead of failing.
+    connectionLimit: Number(process.env.ECS_DB_POOL) || 30,
+    queueLimit: Number(process.env.ECS_DB_QUEUE) || 500,
+    connectTimeout: 10000,
     enableKeepAlive: true,
 });
 
 const authenticateWorkspace = createWorkspaceAuth(db.promise(), workspaceIdentity);
-const resourceProtection = createRequestProtection(db.promise());
+// The per-course AI budget needs the course of the draft (tab) a request comes from; `assignments` is set up further down.
+const resourceProtection = createRequestProtection(db.promise(), {
+    courseOf: async req => {
+        const tab = req.recordingContext || req.get('X-ECS-Recording-Context');
+        return req.workspaceUser && tab && /^[0-9a-f-]{36}$/i.test(tab) ? assignments.courseIdFor(req.workspaceUser, tab) : null;
+    },
+});
 installSpeechActs(app, db.promise(), authenticateWorkspace);
 workspaceIdentity.installDevLogin(app);
 require('./workspaceOpen').installWorkspaceOpen(app, workspaceIdentity);
@@ -97,14 +110,15 @@ require('./resetData').installResetData(app, db.promise(), authenticateWorkspace
 require('./workspaceLogout').installWorkspaceLogout(app, workspaceIdentity, authenticateWorkspace);
 require('./drafts').installDrafts(app, db.promise(), authenticateWorkspace);
 app.get('/api/workspace/session', authenticateWorkspace, (req, res) => {
-    res.json({ userId: req.workspaceUser, authMode: workspaceIdentity.mode, ...(workspaceIdentity.mode === 'shibboleth' ? { logoutUrl: workspaceIdentity.logoutPath } : {}) });
+    res.json({ userId: req.workspaceUser, authMode: workspaceIdentity.mode, ...(req.workspaceExpiresMs ? { expiresMs: req.workspaceExpiresMs } : {}), ...(workspaceIdentity.mode === 'shibboleth' ? { logoutUrl: workspaceIdentity.logoutPath } : {}) });
 });
 require('./worksheetTabs').installWorksheetTabs(app, db.promise(), authenticateWorkspace, upload, resourceProtection.upload);
 app.use(['/api/tdp', '/api/workspaces'], authenticateWorkspace);
 app.use(AI_PATHS, authenticateWorkspace, validateAiBody, ...resourceProtection.ai);
 app.use('/api/tdp', (req, res, next) => {
     if (!req.is('multipart/form-data')) return next();
-    resourceProtection.upload[0](req, res, () => resourceProtection.upload[1](req, res, next));
+    // The Recording Space's uploads are recorded lines: the same line and budget as "Record your lines".
+    resourceProtection.take[0](req, res, () => resourceProtection.take[1](req, res, next));
 });
 app.param('userId', (req, res, next, id) => {
     if (req.workspaceUser && String(req.workspaceUser) !== id) return res.status(403).json({ error: 'This data belongs to a different workspace.' });
@@ -122,15 +136,20 @@ const loadProjectSettings = installProjectSettings(app, db.promise(), process.en
 });
 
 // The first skit spin under an assignment locks its current version (see assignments.js). Runs after the spin has been accepted.
-app.post('/api/cycle1/spin', (req, res, next) => {
+app.post(['/api/cycle1/spin', '/api/narrative/spin'], (req, res, next) => {
     res.on('finish', () => { if (res.statusCode < 300 && req.workspaceUser && req.recordingContext) assignments.lockFor(req.workspaceUser, req.recordingContext).catch(error => console.error('Lock:', error.code || error.name)); });
     next();
 });
 // Student-side routes read the content of the course their draft belongs to (its assignment); anything else gets the default set.
 const loadCourseSettings = async scope => loadProjectSettings(scope && typeof scope === 'object' && scope.workspaceUser && scope.recordingContext
     ? await assignments.courseIdFor(scope.workspaceUser, scope.recordingContext) : (typeof scope === 'string' ? scope : null));
-const scriptFirst = require('./scriptFirst').installScriptFirst(app, db.promise(), { authenticate: authenticateWorkspace, loadSettings: loadCourseSettings });
-require('./cycle1').installCycle1(app, db.promise(), authenticateWorkspace, loadCourseSettings, resourceProtection, { guardSpin: scriptFirst.guardSpin, courseIdFor: (...args) => assignments.courseIdFor(...args) });
+// Script first and Generate Script (Engine 2 writes the script; it waits in the AI line like the Spin).
+const scriptFirst = require('./scriptFirst').installScriptFirst(app, db.promise(), { authenticate: authenticateWorkspace, loadSettings: loadCourseSettings,
+    assignmentFor: (...args) => assignments.assignmentFor(...args), protection: resourceProtection });
+const cycle1 = require('./cycle1').installCycle1(app, db.promise(), authenticateWorkspace, loadCourseSettings, resourceProtection, { guardSpin: scriptFirst.guardSpin, fixedScript: scriptFirst.fixedScript, courseIdFor: (...args) => assignments.courseIdFor(...args), assignmentFor: (...args) => assignments.assignmentFor(...args) });
+// Simulation type 1, Narrative with Visualizations (server/narrative.js): the same faces and inputs as the skit, written as a narrative.
+require('./narrative').installNarrative(app, db.promise(), { authenticate: authenticateWorkspace, loadSettings: loadCourseSettings, protection: resourceProtection,
+    assignmentFor: (...args) => assignments.assignmentFor(...args), collectInputs: (...args) => cycle1.collectInputs(...args), storageRoot: cycle1.root });
 // Per-assignment rule switch, the Rule OFF judge (Engine 2), the corpus map (Rule ON) and entry tagging.
 const corpusMap = require('./corpusMap').installCorpusMap(app, db.promise(), { adminGuard: loadProjectSettings.adminGuard, loadSettings: loadProjectSettings, protection: resourceProtection,
     levelFor: courseId => assignments.levelFor(courseId) });
@@ -1604,5 +1623,10 @@ const httpServer = app.listen(port, bindHost, () => {
 });
 httpServer.requestTimeout = 120000;
 httpServer.headersTimeout = 30000;
+// Storage cleanup (storageCleanup.js): pieces that can be made again, older videos, crash leftovers; disk-space warning.
+const storageCleanup = require('./storageCleanup').createStorageCleanup({ db: db.promise(), root: cycle1.root });
+storageCleanup.start();
+shutdown = require('./gracefulShutdown').createShutdown({ server: httpServer, onClosed: async () => { storageCleanup.stop(); await db.promise().end(); } });
+for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => shutdown.stop(signal));
 
 // localhost:4000/api/avdata/1

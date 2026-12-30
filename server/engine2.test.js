@@ -38,12 +38,13 @@ test('empty worksheets are missing without asking the AI, and the counts come fr
 });
 
 // --- the routes, with a stand-in database, assignment and judge ---
-function app({ judge, rule = 'off', answers = { who: 'Anna und Max fahren nach Berlin.', what: 'Sie besuchen das Museum.' }, skit = {} }) {
+function app({ judge, rule = 'off', type, detail, answers = { who: 'Anna und Max fahren nach Berlin.', what: 'Sie besuchen das Museum.' }, skit = {} }) {
     const stored = new Map(), asked = [], overrides = new Map();
     const db = {
         query: async () => [[]],
         execute: async (sql, params) => {
             if (/FROM cycle1_projects/.test(sql)) return [skit.script ? [{ script: JSON.stringify(skit.script) }] : []];
+            if (/FROM narrative_projects/.test(sql)) return [skit.narrative ? [{ version: 1, narrative: JSON.stringify(skit.narrative) }] : []];
             if (/FROM worksheet_tab_answers/.test(sql)) return [Object.entries(answers).map(([face, answer]) => ({ face, answer }))];
             if (/INSERT INTO engine2_results/.test(sql)) { stored.set('row', { inputs_hash: params[3], result: params[4] }); return [{}]; }
             if (/^DELETE FROM engine2_overrides/.test(sql)) { const n = overrides.size; if (params.length > 2) overrides.delete(params[2]); else overrides.clear(); return [{ affectedRows: params.length > 2 ? 1 : n }]; }
@@ -57,7 +58,7 @@ function app({ judge, rule = 'off', answers = { who: 'Anna und Max fahren nach B
     installEngine2(server, db, {
         authenticate: (req, res, next) => { req.workspaceUser = 1; req.recordingContext = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; next(); },
         loadSettings: async () => ({ settings: { criteria, sourceMaterial: 'Berlin', vocabulary: [] } }),
-        assignmentFor: async () => ({ id: null, name: 'Default', rule, settings: { partialAsMass: 0.5, spinFactor: 1, tipAngle: 45, knockSize: 0.08, showMeter: true } }),
+        assignmentFor: async () => ({ id: null, name: 'Default', rule, settings: { partialAsMass: 0.5, spinFactor: 1, tipAngle: 45, knockSize: 0.08, showMeter: true, ...(type ? { simulationType: type } : {}), ...(detail ? { reportDetail: detail, outputReport: detail !== 'off' } : {}) } }),
         judge: async messages => { asked.push(messages); return judge(messages); },
     });
     return { server, asked };
@@ -162,6 +163,22 @@ test('the reviewed skit is sent to Engine 2, and editing a dialogue line makes C
     } finally { s.close(); }
 });
 
+test('a narrative course: the edited narrative is sent to Engine 2 as studentNarrative, and an edit makes a new check', async () => {
+    const narrativeOf = text => ({ kind: 'narrative', title: 'Die Reise', sections: [{ id: 's1', heading: 'Aufbruch', paragraphs: [text], picture: '', imageId: null }] });
+    // The draft still has a skit from before the course became a narrative course: the narrative is what is checked.
+    const skit = { script: skitOf('Wir fahren nach Köln.'), narrative: narrativeOf('Anna fährt nach Berlin.') };
+    const { server, asked } = app({ judge: good, skit, type: 1 }), { s, url } = await listen(server);
+    try {
+        await post(url, '/check');
+        const sent = JSON.parse(asked[0][1].content);
+        assert.equal(sent.studentNarrative, 'Die Reise\n\nAufbruch\n\nAnna fährt nach Berlin.'); assert.equal(sent.studentSkit, undefined);
+        assert.match(asked[0][0].content, /studentNarrative/);
+        skit.narrative = narrativeOf('Anna fährt nach Hamburg.');
+        assert.equal((await (await post(url, '/check')).json()).reused, undefined, 'an edited narrative is checked again');
+        assert.match(JSON.parse(asked[1][1].content).studentNarrative, /Hamburg/);
+    } finally { s.close(); }
+});
+
 test('a new check clears the student\'s earlier decisions, so they never hide what Engine 2 now says', async () => {
     const skit = { script: skitOf('Wir fahren nach Berlin.') };
     const { server } = app({ judge: good, skit }), { s, url } = await listen(server);
@@ -178,4 +195,24 @@ test('a new check clears the student\'s earlier decisions, so they never hide wh
         const row = body.result.items.find(i => i.id === 'what:c');
         assert.deepEqual([row.verdict, row.overridden], ['wrong', undefined]);                       // Engine 2's new verdict shows
     } finally { s.close(); }
+});
+
+test('Report Part 1: hints have no explanations, off has no findings (the counts still move the top), and the server filters it', async () => {
+    for (const detail of ['full', 'hints', 'off']) {
+        const { server } = app({ judge: good, detail }), { s, url } = await listen(server);
+        try {
+            const checked = await (await post(url, '/check')).json();
+            const again = await (await fetch(url + '/result', { headers: { 'X-ECS-Recording-Context': 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' } })).json();
+            for (const body of [checked, again]) {
+                assert.equal(body.result.detail, detail);
+                assert.ok(body.result.counts.mass >= 0 && body.result.counts.knocks >= 1, 'the top still gets its numbers');
+                if (detail === 'full') assert.ok(body.result.items.every(row => typeof row.finding === 'string'));
+                if (detail === 'hints') { assert.ok(body.result.items.length > 0); assert.ok(body.result.items.every(row => !('finding' in row) && row.verdict && row.text)); assert.doesNotMatch(JSON.stringify(body), /Checked\./); }
+                if (detail === 'off') { assert.deepEqual(body.result.items, []); assert.doesNotMatch(JSON.stringify(body), /Checked\./); }
+            }
+            const override = await fetch(url + '/override', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-ECS-Recording-Context': 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }, body: JSON.stringify({ itemId: 'what:c', verdict: 'done', note: 'I think it is right.' }) });
+            assert.equal(override.status, detail === 'off' ? 403 : 200);
+            if (detail === 'hints') assert.ok((await override.json()).result.items.every(row => !('finding' in row)));
+        } finally { s.close(); }
+    }
 });

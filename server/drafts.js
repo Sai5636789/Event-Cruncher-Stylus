@@ -1,5 +1,7 @@
 const { randomUUID } = require('node:crypto');
+const path = require('node:path');
 const { recordingContext, CONTEXT } = require('./recordingContext');
+const { purgeDraft, DraftBusy } = require('./draftPurge');
 
 const MAX_DRAFTS = 200;
 // Every table that stores a draft's content, keyed by (workspace, draft id).
@@ -8,7 +10,8 @@ const validTitle = value => typeof value === 'string' && value.trim().length >= 
 
 // A draft is one saved piece of work (worksheets + Recording Space + Cycle 1) that belongs to the signed-in
 // account, like a conversation in Claude: any tab or device can list it, open it by link, rename it or delete it.
-function installDrafts(app, db, authenticate) {
+function installDrafts(app, db, authenticate, options = {}) {
+    const root = path.resolve(options.storageRoot || process.env.ECS_CYCLE1_STORAGE || path.join(__dirname, 'data/cycle1'));
     let ready;
     const ensure = () => ready || (ready = (async () => {
         await db.query(`CREATE TABLE IF NOT EXISTS workspace_drafts (
@@ -90,13 +93,17 @@ function installDrafts(app, db, authenticate) {
         if (!result.affectedRows) return res.status(404).json({ error: 'Draft not found.' });
         res.json({ renamed: true, id, title: req.body.title.trim() });
     }));
-    // Deleting hides the draft and ends access to it. The saved content is kept on the server, so a mistaken
-    // delete can be restored by an administrator.
+    // Deleting ends access to the draft at once, then removes everything it saved: worksheets, attachments,
+    // recorded voice takes, the skit, its draft voices, PPTX and MP4 files. It cannot be undone. If its skit is
+    // being generated right now, the rest is removed by the next storage cleanup.
     app.delete('/api/drafts/:id', authenticate, route(async (req, res) => {
         const id = draftId(req, res); if (!id) return;
         const [result] = await db.execute('UPDATE workspace_drafts SET deleted_at = CURRENT_TIMESTAMP WHERE workspace_id = ? AND id = ? AND deleted_at IS NULL', [req.workspaceUser, id]);
         if (!result.affectedRows) return res.status(404).json({ error: 'Draft not found.' });
-        res.json({ deleted: true, id });
+        let cleared = true;
+        try { await purgeDraft(db, root, req.workspaceUser, id); }
+        catch (error) { cleared = false; if (!(error instanceof DraftBusy)) console.error('Draft data not cleared yet:', error.code || error.name); }
+        res.json({ deleted: true, id, cleared });
     }));
     return { ensure };
 }

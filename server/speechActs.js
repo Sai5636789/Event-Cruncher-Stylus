@@ -1,4 +1,5 @@
 const { recordingContext } = require('./recordingContext');
+const { refuseWhenLocked } = require('./facesLock');   // the Speech Acts are part of the What? face, locked after the first Spin
 const { speechActsText } = require('./speechActsText');
 const { createHash, randomBytes } = require('node:crypto');
 const fs = require('node:fs/promises');
@@ -28,6 +29,7 @@ function readSnapshot(body) {
 }
 
 function installSpeechActs(app, db, workspaceAuth, speak = require('./cycle1Providers').synthesize, options = {}) {
+    const voices = options.voiceQueue || require('./voiceQueue').voiceQueue;
     let schemaReady;
     function ensureSchema() {
         if (!schemaReady) {
@@ -90,7 +92,7 @@ function installSpeechActs(app, db, workspaceAuth, speak = require('./cycle1Prov
         } catch (error) { next(error); }
     });
 
-    app.post('/api/speech-acts/import', authenticate, recordingContext, async (req, res, next) => {
+    app.post('/api/speech-acts/import', authenticate, recordingContext, refuseWhenLocked(db), async (req, res, next) => {
         const { token } = req.body;
         if (typeof token !== 'string' || !TOKEN.test(token)) {
             return res.status(400).json({ error: 'Invalid Speech Acts link.' });
@@ -123,7 +125,7 @@ function installSpeechActs(app, db, workspaceAuth, speak = require('./cycle1Prov
         }
     });
 
-    app.post('/api/speech-acts/save', authenticate, recordingContext, async (req, res, next) => {
+    app.post('/api/speech-acts/save', authenticate, recordingContext, refuseWhenLocked(db), async (req, res, next) => {
         const snapshot = readSnapshot(req.body);
         if (!snapshot) return res.status(400).json({ error: 'Invalid script dialogue.' });
         try {
@@ -163,7 +165,8 @@ function installSpeechActs(app, db, workspaceAuth, speak = require('./cycle1Prov
     async function cached(key) {
         if (memory.has(key)) return memory.get(key);
         try {
-            const wav = await fs.readFile(path.join(cacheDir, key + '.wav'));
+            const file = path.join(cacheDir, key + '.wav'), wav = await fs.readFile(file);
+            const now = new Date(); fs.utimes(file, now, now).catch(() => {});   // played: kept by the storage cleanup
             remember(key, wav);
             return wav;
         } catch { return null; }
@@ -181,10 +184,11 @@ function installSpeechActs(app, db, workspaceAuth, speak = require('./cycle1Prov
             let resolve, reject;
             const promise = new Promise((ok, no) => { resolve = ok; reject = no; });
             promise.catch(() => {});
-            job = { text, promise, resolve, reject };
+            job = { text, promise, resolve, reject, asked: false };
             jobs.set(key, job);
             waiting.push(key);
         }
+        if (asked) job.asked = true;
         if (asked && !urgent.has(key)) {
             // Behind earlier play requests, ahead of background preparation: first come, first served.
             const at = waiting.indexOf(key);
@@ -208,7 +212,9 @@ function installSpeechActs(app, db, workspaceAuth, speak = require('./cycle1Prov
                 urgent.delete(key);
                 try {
                     const hit = await cached(key);
-                    const wav = hit || await speak(job.text);
+                    // Through the voice service's shared line (voiceQueue.js): a line a student pressed play on waits like a
+                    // skit's draft voice; background preparation goes after everything else.
+                    const wav = hit || await voices.run('reference-voice', () => speak(job.text), { priority: job.asked ? 0 : -1 });
                     if (!hit) await keep(key, wav);
                     failed.delete(key);
                     job.resolve(wav);

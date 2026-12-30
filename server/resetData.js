@@ -1,9 +1,11 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { STORED } = require('./draftPurge');
 
 // Everything a signed-in person creates lives in these tables. Accounts themselves (workspaces) are never touched.
 // [table, owner column, extra condition]
 const OWNED = [
+    ['narrative_projects', 'workspace_id'],         // narratives (simulation type 1); versions, pictures, Word/PDF records and log cascade from it
     ['cycle1_projects', 'workspace_id'],            // skit drafts; versions, audio/PPTX/MP4 records and tab links cascade from it
     ['cycle1_tabs', 'workspace_id'],
     ['worksheet_tab_answers', 'workspace_id'],
@@ -35,13 +37,23 @@ function installResetData(app, db, authenticate, options = {}) {
             assets.forEach(row => row.storage_key && keys.add(row.storage_key));
             const [versions] = await db.execute(`SELECT JSON_EXTRACT(v.inputs, '$.imageRefs') AS refs FROM cycle1_versions v JOIN cycle1_projects p ON p.id = v.project_id${where}`, params);
             for (const row of versions) for (const ref of parse(row.refs) || []) if (ref?.storageKey) keys.add(ref.storageKey);
+            // The student's recorded takes (take-<id>.wav).
+            const [takes] = await db.execute(`SELECT t.storage_key FROM cycle1_takes t JOIN cycle1_projects p ON p.id = t.project_id${where}`, params);
+            takes.forEach(row => row.storage_key && keys.add(row.storage_key));
         } catch (error) { missing(error); }
-        return [...keys].filter(key => /^[a-f0-9-]{36}\.(wav|pptx|mp4|png|jpg)$/.test(key));
+        try {
+            const [narratives] = await db.execute(`SELECT id FROM narrative_projects${account === null ? '' : ' WHERE workspace_id = ?'}`, params);
+            for (const row of narratives) for (const key of await require('./narrative').filesOf(db, row.id)) keys.add(key);
+        } catch (error) { missing(error); }
+        return [...keys].filter(key => STORED.test(key));
     }
     async function busy(account) {
         try {
-            const [rows] = await db.execute(`SELECT COUNT(*) AS n FROM cycle1_projects WHERE busy_token IS NOT NULL AND busy_until > UTC_TIMESTAMP()${account === null ? '' : ' AND workspace_id = ?'}`, account === null ? [] : [account]);
-            return rows[0].n > 0;
+            const where = `busy_token IS NOT NULL AND busy_until > UTC_TIMESTAMP()${account === null ? '' : ' AND workspace_id = ?'}`, params = account === null ? [] : [account];
+            const [rows] = await db.execute(`SELECT COUNT(*) AS n FROM cycle1_projects WHERE ${where}`, params);
+            if (rows[0].n > 0) return true;
+            try { const [narratives] = await db.execute(`SELECT COUNT(*) AS n FROM narrative_projects WHERE ${where}`, params); return narratives[0].n > 0; }
+            catch (error) { missing(error); return false; }
         } catch (error) { missing(error); return false; }
     }
     // Returns how many rows were removed per table.

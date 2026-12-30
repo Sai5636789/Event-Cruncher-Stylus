@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { workspaceFetch } from './workspaceFetch';
 import { createDraft, openDraft } from './recordingTab';
+import { typeName } from './SimulationTypeMenu';
 
 async function json(path, options) {
   const response = await workspaceFetch(path, options);
@@ -74,7 +75,7 @@ export default function DraftBar({ drafts, current }) {
         ? <label>Your course{' '}
             <select value="" disabled={busy} onChange={event => event.target.value && choose(event.target.value)}>
               <option value="">Choose your course…</option>
-              {courses.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+              {courses.map(item => <option key={item.id} value={item.id}>{item.name}{item.type ? ` · ${typeName(item.type)}` : ""}</option>)}
             </select>
           </label>
         : (course || mine === null) && <>
@@ -83,7 +84,7 @@ export default function DraftBar({ drafts, current }) {
                 {inCourse.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
               </select>
             </label>
-            {course && <strong className="ecs-draftbar-course" title="All your drafts are in your course">Course: {course.name}</strong>}
+            {course && <strong className="ecs-draftbar-course" title="All your drafts are in your course">Course: {course.name}{course.type ? ` · ${typeName(course.type)}` : ''}</strong>}
             <button type="button" disabled={busy} onClick={start}>New draft</button>
             {course && others.length > 0 && !request && !asking && <button type="button" disabled={busy} onClick={() => setAsking(true)}>Change course</button>}
           </>}

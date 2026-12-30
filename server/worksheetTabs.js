@@ -1,5 +1,6 @@
 const { recordingContext } = require('./recordingContext');
 const { bindWorkspace } = require('./workspaceIsolation');
+const { refuseWhenLocked } = require('./facesLock');
 
 const SCHEMA = [
     `CREATE TABLE IF NOT EXISTS worksheet_tab_answers (
@@ -48,6 +49,15 @@ function installWorksheetTabs(app, db, authenticate, upload, protectUpload) {
         try { await ensure(); next(); } catch { res.status(503).json({ error: 'Could not open this tab’s worksheets.' }); }
     });
 
+    // After the first Spin the answers and attachments are locked. Saving an answer unchanged is still fine (the Spin saves first).
+    const locked = refuseWhenLocked(db);
+    const lockedUnlessSame = refuseWhenLocked(db, { unchanged: async req => {
+        const face = faceName(req.body?.face);
+        if (!FACES.includes(face)) return false;
+        const [rows] = await db.execute('SELECT answer FROM worksheet_tab_answers WHERE workspace_id = ? AND context_id = ? AND face = ?', [...scope(req), face]);
+        return (rows[0]?.answer ?? '') === (req.body.text ?? '');
+    } });
+
     app.get('/api/avdata/:worksheetUserId', route(async (req, res) => {
         if (!owner(req, res)) return;
         const [rows] = await db.execute('SELECT face, answer FROM worksheet_tab_answers WHERE workspace_id = ? AND context_id = ?', scope(req));
@@ -55,7 +65,7 @@ function installWorksheetTabs(app, db, authenticate, upload, protectUpload) {
         rows.forEach(row => { data[row.face + '_text'] = row.answer; });
         res.json(data);
     }));
-    app.post('/api/avdata/update', route(async (req, res) => {
+    app.post('/api/avdata/update', lockedUnlessSame, route(async (req, res) => {
         const face = validFace(req, res, req.body.face);
         if (!face) return;
         const text = req.body.text ?? '';
@@ -64,7 +74,7 @@ function installWorksheetTabs(app, db, authenticate, upload, protectUpload) {
             ON DUPLICATE KEY UPDATE answer = ?`, [...scope(req), face, text, text]);
         res.json({ message: 'Worksheet saved for this tab.' });
     }));
-    app.delete('/api/avdata/clear/:worksheetUserId', route(async (req, res) => {
+    app.delete('/api/avdata/clear/:worksheetUserId', locked, route(async (req, res) => {
         if (!owner(req, res)) return;
         await db.execute("UPDATE worksheet_tab_answers SET answer = '' WHERE workspace_id = ? AND context_id = ?", scope(req));
         await db.execute("DELETE FROM worksheet_tab_files WHERE workspace_id = ? AND context_id = ? AND kind = 'answer'", scope(req));
@@ -74,7 +84,7 @@ function installWorksheetTabs(app, db, authenticate, upload, protectUpload) {
         if (!owner(req, res) || !validFace(req, res, req.params.worksheetFace)) return;
         res.status(404).json({ error: 'Use the worksheet attachment list.' });
     });
-    app.delete('/api/avdata/delete-file', route(async (req, res) => {
+    app.delete('/api/avdata/delete-file', locked, route(async (req, res) => {
         const face = validFace(req, res, req.body.face);
         if (!face) return;
         await db.execute("DELETE FROM worksheet_tab_files WHERE workspace_id = ? AND context_id = ? AND face = ? AND kind = 'answer'", [...scope(req), face]);
@@ -83,7 +93,7 @@ function installWorksheetTabs(app, db, authenticate, upload, protectUpload) {
 
     for (const endpoint of ['avfiles', 'descfiles']) {
         const isAnswer = endpoint === 'avfiles';
-        app.post(`/api/${endpoint}/upload`, ...protectUpload, upload.array('files', 10), bindWorkspace, route(async (req, res) => {
+        app.post(`/api/${endpoint}/upload`, ...(isAnswer ? [locked] : []), ...protectUpload, upload.array('files', 10), bindWorkspace, route(async (req, res) => {
             const face = validFace(req, res, req.body.face);
             if (!face) return;
             const kind = isAnswer ? 'answer' : (req.body.desc_type || 'short');
@@ -106,7 +116,7 @@ function installWorksheetTabs(app, db, authenticate, upload, protectUpload) {
             res.set('Content-Disposition', `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(file.file_name)}`);
             res.send(file.file_data);
         }));
-        app.delete(`/api/${endpoint}/delete/:worksheetFileId`, route(async (req, res) => {
+        app.delete(`/api/${endpoint}/delete/:worksheetFileId`, ...(isAnswer ? [locked] : []), route(async (req, res) => {
             const [result] = await db.execute(`DELETE FROM worksheet_tab_files WHERE workspace_id = ? AND context_id = ? AND id = ? AND ${kindFilter}`, fileScope(req));
             if (!result.affectedRows) return res.status(404).json({ error: 'File not found in this tab.' });
             res.json({ message: 'Attachment deleted.' });

@@ -46,3 +46,36 @@ test('a course change request is accepted or rejected from the list', async () =
   expect(decided).toEqual([['/api/admin/course-requests/4', 'accept']]);
   expect(screen.getByText('No requests waiting.')).toBeTruthy();
 });
+
+test('Student outputs sit under the rule: MP4 can be switched on; turning the PowerPoint off turns MP4 off with it', async () => {
+  let posted;
+  global.fetch = jest.fn((url, options) => {
+    if (options.method === 'PUT') { posted = JSON.parse(options.body); return reply({ assignment: { id: 'a', version: 2 }, newVersion: false }); }
+    return reply({ assignments: [{ id: 'a', name: 'German Skits', rule: 'off', version: 2, locked: true, drafts: 3, settings: { spinFactor: 1, tipAngle: 45, showMeter: true }, requirements: {} }] });
+  });
+  render(<AssignmentsAdmin />);
+  await screen.findByText(/PowerPoint on · MP4 off · Engine 2 report specific mistakes · recording on/);
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  const group = screen.getByRole('group', { name: 'Student outputs' });
+  const pptx = screen.getByRole('checkbox', { name: /PowerPoint: students can make/ }), report = screen.getByRole('radio', { name: /Off: students see no report/ });
+  expect(group).toContainElement(pptx);
+  expect(pptx).toBeChecked(); expect(report).not.toBeChecked(); expect(screen.getByRole('radio', { name: /Specific mistakes/ })).toBeChecked();
+  fireEvent.click(screen.getByRole('radio', { name: /Hints: what to look at again/ })); expect(screen.getByRole('radio', { name: /Hints/ })).toBeChecked();
+  const mp4 = screen.getByRole('checkbox', { name: /MP4 video/ });
+  expect(mp4).toBeEnabled(); expect(mp4).not.toBeChecked();
+  const all = screen.getByRole('checkbox', { name: /Every line recorded before the MP4/ });
+  expect(all).toBeDisabled();
+  fireEvent.click(mp4); expect(mp4).toBeChecked();
+  expect(all).toBeEnabled(); fireEvent.click(all); expect(all).toBeChecked();
+  // It needs recording too: switching recording off clears it.
+  const recording = screen.getByRole('checkbox', { name: /Recording: students record/ });
+  fireEvent.click(recording); expect(all).not.toBeChecked(); expect(all).toBeDisabled();
+  fireEvent.click(recording); fireEvent.click(all); expect(all).toBeChecked();
+  expect(screen.getByRole('note')).toHaveTextContent(/the student outputs/);
+  fireEvent.click(pptx); fireEvent.click(report);
+  expect(mp4).not.toBeChecked(); expect(mp4).toBeDisabled();
+  expect(screen.getByRole('checkbox', { name: /Every line recorded before the MP4/ })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Save assignment' }));
+  await waitFor(() => expect(posted).toBeTruthy());
+  expect(posted.settings).toMatchObject({ outputPptx: false, outputMp4: false, outputReport: false, reportDetail: 'off', outputMp4AllRecorded: false });
+});

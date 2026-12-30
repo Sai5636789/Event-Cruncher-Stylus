@@ -27,7 +27,7 @@ function openWorkspace() {
         }
         localStorage.setItem('ecsWorkspaceId', String(data.userId));
       } catch (_) { throw new Error('Enable browser storage to open the ECS worksheets.'); }
-      setWorkspaceIdentity(data.userId, data.authMode, data.logoutUrl);
+      setWorkspaceIdentity(data.userId, data.authMode, data.logoutUrl, data.expiresMs);
       return prepareRecordingTab(data.userId);
     }).catch(error => {
       pendingWorkspace = undefined;

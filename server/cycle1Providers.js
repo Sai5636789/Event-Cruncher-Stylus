@@ -3,13 +3,14 @@ const { SKIT_SCHEMA } = require('./cycle1Model');
 function audioError(message, code, retryable = true) {
     const error = new Error(message); error.status = 503; error.code = code; error.retryable = retryable; return error;
 }
-function createEngine1(env = process.env) {
+// The skit (SKIT_SCHEMA) by default; the narrative (simulation type 1) passes its own schema and name.
+function createEngine1(env = process.env, { schema = SKIT_SCHEMA, name = 'ecs_cycle1_skit', what = 'skit' } = {}) {
     return async (messages, signal) => {
         if (!env.NAVIGATOR_CLAUDE_API_KEY) { const error = new Error('Engine 1 is not configured on the server.'); error.status = 503; throw error; }
         const client = new OpenAI({ baseURL: 'https://api.ai.it.ufl.edu/v1', apiKey: env.NAVIGATOR_CLAUDE_API_KEY, timeout: 65000, maxRetries: 0 });
         let result;
         try {
-            result = await client.chat.completions.create({ model: env.ECS_ENGINE1_MODEL || 'claude-4.6-sonnet', max_tokens: 12000, response_format: { type: 'json_schema', json_schema: { name: 'ecs_cycle1_skit', strict: true, schema: SKIT_SCHEMA } }, messages }, { signal });
+            result = await client.chat.completions.create({ model: env.ECS_ENGINE1_MODEL || 'claude-4.6-sonnet', max_tokens: 12000, response_format: { type: 'json_schema', json_schema: { name, strict: true, schema } }, messages }, { signal });
         } catch (cause) {
             const error = new Error(cause.status === 429
                 ? 'The university Claude quota is busy. Please retry Spin later.'
@@ -18,7 +19,7 @@ function createEngine1(env = process.env) {
             throw error;
         }
         if (result.choices?.[0]?.finish_reason === 'length') {
-            const error = new Error('Engine 1 returned an incomplete skit.');
+            const error = new Error(`Engine 1 returned an incomplete ${what}.`);
             error.status = 422;
             throw error;
         }

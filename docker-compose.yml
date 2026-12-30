@@ -5,6 +5,8 @@ services:
     build:
       context: ./server
       dockerfile: Dockerfile
+    # Time to finish running requests on stop (server/gracefulShutdown.js waits up to 2 minutes).
+    stop_grace_period: 130s
     ports:
       - "127.0.0.1:${SERVER_PORT:-4000}:${SERVER_PORT:-4000}"
     environment:

@@ -1,11 +1,27 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import HoodCard from './HoodCard';
+import { typeName } from './SimulationTypeMenu';
 
-const DEFAULTS = { spinFactor: 1, tipAngle: 45, knockSize: 0.08, showMeter: true, speed: 2, partialAsMass: 0.5, bothSidesMass: 0, oneSidedMass: 0, level: 1, weights: 'off', massCount: 'equal' };
+const DEFAULTS = { spinFactor: 1, tipAngle: 45, knockSize: 0.08, showMeter: true, speed: 2, partialAsMass: 0.5, bothSidesMass: 0, oneSidedMass: 0, level: 1, weights: 'off', massCount: 'equal', outputPptx: true, outputMp4: false, outputReport: true, reportDetail: 'full', outputRecording: true, outputMp4AllRecorded: false };
 // Rule ON question levels and mass weights (see server/ecsRule/questions.js and weights.js). Uncalibrated options, not decisions.
 const LEVELS = [[1, 'Level 1: cube (32 questions: 14 contradiction, 18 complementarity)'], [2, 'Level 2: + dodecahedron (52 questions: 26 + 26)'], [3, 'Level 3: + icosahedron (64 questions: 38 + 26)']];
 const WEIGHTS = [['off', 'Off: every contradiction counts 1'], ['golden', 'Golden ratio: dodecahedron questions φ² = 2.618, icosahedron φ = 1.618'],
   ['shared', 'Golden ratio, shared out: same proportions, scaled so the total pull equals the number of contradiction questions (Option A)']];
+// Report Part 1 (the explanations): off hides the report, hints shows only what to look at again, full adds the specific mistake.
+const REPORT_DETAILS = [['off', 'Off: students see no report'], ['hints', 'Hints: what to look at again, without the specific mistake'], ['full', 'Specific mistakes: the full explanation of each point']];
+const detailOf = settings => (settings.outputReport === false ? 'off' : (REPORT_DETAILS.some(([v]) => v === settings.reportDetail) ? settings.reportDetail : 'full'));
+const DETAIL_TEXT = { off: 'off', hints: 'hints', full: 'specific mistakes' };
+// What students in the course can make (Student outputs). Display only: they never lock the assignment.
+const outputsText = settings => [`PowerPoint ${settings.outputPptx !== false ? 'on' : 'off'}`, `MP4 ${settings.outputPptx !== false && settings.outputMp4 ? 'on' : 'off'}`,
+  `Engine 2 report ${DETAIL_TEXT[detailOf(settings)]}`, `recording ${settings.outputRecording !== false ? 'on' : 'off'}`,
+  ...(settings.outputMp4AllRecorded && settings.outputMp4 && settings.outputPptx !== false && settings.outputRecording !== false ? ['every line recorded before the MP4'] : [])].join(' · ');
+// The output switches that depend on others: MP4 needs the PowerPoint; "every line recorded" needs the MP4 and recording.
+const withOutputRules = settings => {
+  const out = { ...settings };
+  if (!out.outputPptx) out.outputMp4 = false;
+  if (!out.outputMp4 || !out.outputRecording) out.outputMp4AllRecorded = false;
+  return out;
+};
 // Spin factor that gives a student who answers everything the level-1 balance (R 2.31) with golden weights: Option B of the tuning test.
 const OPTION_B = { 2: 1.25, 3: 1.49 };
 const FACES = ['who', 'what', 'when', 'where', 'why', 'how'];
@@ -22,12 +38,12 @@ async function request(path, method, data) {
 
 // Manager space: the assignments, each with its own rule switch (ON for historical simulations, OFF for the German skits)
 // and spin settings. A student's draft is tied to one of them.
-export default function AssignmentsAdmin({ disabled, onChange }) {
+export default function AssignmentsAdmin({ disabled, onChange, reloadKey }) {
   const [list, setList] = useState(null), [form, setForm] = useState(null);
   const [message, setMessage] = useState(''), [busy, setBusy] = useState(false);
   const load = useCallback(() => request('/api/admin/assignments', 'GET').then(body => { setList(body.assignments); onChange?.(body.assignments); }).catch(reason => setMessage(reason.message)), [onChange]);
-  useEffect(() => { load(); }, [load]);
-  const setSetting = (name, value) => setForm(current => ({ ...current, settings: { ...current.settings, [name]: value } }));
+  useEffect(() => { load(); }, [load, reloadKey]);
+  const setSetting = (name, value) => setForm(current => ({ ...current, settings: withOutputRules({ ...current.settings, [name]: value }) }));
   const locked = busy || disabled;
 
   async function save(event) {
@@ -64,9 +80,9 @@ export default function AssignmentsAdmin({ disabled, onChange }) {
       <p>Each assignment sets whether the ECS Rule is <strong>ON</strong> (historical simulations: questions by the room-address rule, checked against the corpus map) or <strong>OFF</strong> (German skits: your own questions, checked by Engine 2 with a simple count), plus the spin settings. Each student chooses their course once, the first time they open ECS; after that they only see that course. To change it they send a request, which you accept or reject under Course change requests.</p>
       {list === null ? <p>Loading…</p> : !list.length ? <p>No assignments yet. Drafts without one run with the defaults (Rule OFF).</p> : <ul>
         {list.map(row => <li key={row.id}>
-          <strong>{row.name}</strong> · Rule {row.rule.toUpperCase()}{row.rule === 'on' ? ` · level ${row.settings.level || 1}${(row.settings.weights || 'off') !== 'off' ? ` · weights ${row.settings.weights}` : ''}` : ''} · spin factor {row.settings.spinFactor} · tip {row.settings.tipAngle}° · meter {row.settings.showMeter ? 'shown' : 'hidden'} · version {row.version}{row.locked ? ` (locked: ${row.drafts} draft${row.drafts === 1 ? '' : 's'} started)` : ' (open to changes)'}{' '}
+          <strong>{row.name}</strong> · {typeName(row.settings.simulationType)} · Rule {row.rule.toUpperCase()} · {outputsText(row.settings)}{row.rule === 'on' ? ` · level ${row.settings.level || 1}${(row.settings.weights || 'off') !== 'off' ? ` · weights ${row.settings.weights}` : ''}` : ''} · spin factor {row.settings.spinFactor} · tip {row.settings.tipAngle}° · meter {row.settings.showMeter ? 'shown' : 'hidden'} · version {row.version}{row.locked ? ` (locked: ${row.drafts} draft${row.drafts === 1 ? '' : 's'} started)` : ' (open to changes)'}{' '}
           {row.locked && <><button type="button" disabled={locked} onClick={() => newVersion(row)}>Start new version</button>{' '}</>}
-          <button type="button" disabled={locked} onClick={() => { setForm({ ...row, settings: { ...DEFAULTS, ...row.settings }, requirements: { ...noRequirements(), ...row.requirements } }); setMessage(''); }}>Edit</button>{' '}
+          <button type="button" disabled={locked} onClick={() => { setForm({ ...row, settings: { ...DEFAULTS, ...row.settings, reportDetail: detailOf({ ...DEFAULTS, ...row.settings }) }, requirements: { ...noRequirements(), ...row.requirements } }); setMessage(''); }}>Edit</button>{' '}
           <button type="button" disabled={locked} onClick={() => remove(row)}>Remove</button>
         </li>)}
       </ul>}
@@ -76,6 +92,21 @@ export default function AssignmentsAdmin({ disabled, onChange }) {
         <fieldset><legend>Rule</legend>
           <label><input type="radio" name="hood-rule" checked={form.rule === 'off'} onChange={() => setForm({ ...form, rule: 'off' })} /> OFF: German skits</label>{' '}
           <label><input type="radio" name="hood-rule" checked={form.rule === 'on'} onChange={() => setForm({ ...form, rule: 'on' })} /> ON: historical simulations</label>
+        </fieldset>
+        <fieldset className="hood-outputs"><legend>Student outputs</legend>
+          <p className="hood-note">What students in this course can make. You can change these at any time, even when the assignment is locked; students see the change straight away. Nothing they already made is deleted: it is hidden while its switch is off.</p>
+          <label><input type="checkbox" checked={form.settings.outputPptx} onChange={event => setSetting('outputPptx', event.target.checked)} /> PowerPoint: students can make the PowerPoint after approving their skit, and edit its slides</label>
+          <label><input type="checkbox" checked={form.settings.outputMp4} disabled={!form.settings.outputPptx} aria-describedby="hood-mp4-note" onChange={event => setSetting('outputMp4', event.target.checked)} /> MP4 video: students can make a Full HD video of their skit, with their own recordings or the draft voices</label>
+          <p className="hood-note" id="hood-mp4-note">The MP4 is made from the PowerPoint's slides, so it needs the PowerPoint switched on. It is made by FFmpeg on the ECS server; the students' recordings never go to an AI service.</p>
+          <fieldset className="hood-report-detail"><legend>Engine 2 report, Part 1 (explanations)</legend>
+            {REPORT_DETAILS.map(([value, text]) => <label key={value}><input type="radio" name="hood-report-detail" checked={detailOf(form.settings) === value}
+              onChange={() => setForm(current => ({ ...current, settings: { ...current.settings, reportDetail: value, outputReport: value !== 'off' } }))} /> {text}</label>)}
+            <p className="hood-note">The report is written by the same Spin as the draft. With the report off, Engine 2 still checks the worksheets before each Spin (the check moves the spinning top); students just do not see the result.</p>
+          </fieldset>
+          <label><input type="checkbox" checked={form.settings.outputRecording} onChange={event => setSetting('outputRecording', event.target.checked)} /> Recording: students record their own voice for each line of the approved skit</label>
+          <p className="hood-note">Recordings stay on the ECS server and are never sent to an AI service.</p>
+          <label><input type="checkbox" checked={form.settings.outputMp4AllRecorded} disabled={!form.settings.outputMp4 || !form.settings.outputRecording} aria-describedby="hood-all-recorded-note" onChange={event => setSetting('outputMp4AllRecorded', event.target.checked)} /> Every line recorded before the MP4: students must record all their lines before making the video with their recordings</label>
+          <p className="hood-note" id="hood-all-recorded-note">Needs the MP4 and Recording switched on. When it is off, students are only warned, and lines without a recording use the draft voice. The video with the draft voices stays available as a preview either way.</p>
         </fieldset>
         {slider('spinFactor', 'Spin factor', 0.5, 2, 0.1, v => v.toFixed(1))}
         {slider('tipAngle', 'Tip angle (degrees)', 30, 60, 1)}
@@ -105,7 +136,7 @@ export default function AssignmentsAdmin({ disabled, onChange }) {
                 onChange={event => setRequirement(face, kind, Math.max(0, Math.min(20, Math.round(Number(event.target.value) || 0))))} /></td>)}</tr>)}</tbody></table>
           <p className="hood-note">Counted automatically: text = paragraphs, sources = distinct web links, images and video = attachments.</p>
         </fieldset>
-        {form.locked && <p className="hood-note" role="note">This version is locked because a student has already been scored under it. Changing the rule, scoring settings or requirements saves a new version; students who started keep version {form.version}. The name, whether the top is shown and its speed can still change.</p>}
+        {form.locked && <p className="hood-note" role="note">This version is locked because a student has already been scored under it. Changing the rule, scoring settings or requirements saves a new version; students who started keep version {form.version}. The name, the student outputs, whether the top is shown and its speed can still change.</p>}
         <p className="hood-note">Working defaults, not tested values. Under Rule ON students tag their own entries, Engine 2 proposes its own tags, and they settle any difference.</p>
         <div className="hood-actions"><button type="submit" className="hood-primary" disabled={locked}>{busy ? 'Saving…' : 'Save assignment'}</button>{' '}
           <button type="button" disabled={locked} onClick={() => setForm(null)}>Cancel</button></div>

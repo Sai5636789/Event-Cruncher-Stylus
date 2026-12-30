@@ -1,5 +1,5 @@
 const test = require('node:test'), assert = require('node:assert/strict');
-const { SPIN_DEFAULTS, normalizeSpinSettings, countVerdicts } = require('./settings');
+const { SPIN_DEFAULTS, SIMULATION_TYPES, normalizeSpinSettings, countVerdicts, outputsOf, scoringOf } = require('./settings');
 const { questions } = require('./questions');
 const hastings = require('./hastings.json');
 
@@ -47,4 +47,52 @@ test('counting contradictions: equal by default, position allowed, anything else
     assert.equal(normalizeSpinSettings().massCount, 'equal');
     assert.equal(normalizeSpinSettings({ massCount: 'position' }).massCount, 'position');
     assert.equal(normalizeSpinSettings({ massCount: 'lever' }), null);
+});
+
+test('Student outputs: PowerPoint and the Engine 2 report on, MP4 off by default; MP4 needs the PowerPoint', () => {
+    assert.deepEqual(outputsOf(normalizeSpinSettings(undefined)), { type: 2, pptx: true, mp4: false, report: true, reportDetail: 'full', recording: true, allRecorded: false });
+    assert.deepEqual(outputsOf(normalizeSpinSettings({ outputMp4: true })), { type: 2, pptx: true, mp4: true, report: true, reportDetail: 'full', recording: true, allRecorded: false });
+    const noDeck = normalizeSpinSettings({ outputPptx: false, outputMp4: true, outputReport: false });
+    assert.equal(noDeck.outputMp4, false);
+    assert.deepEqual(outputsOf(noDeck), { type: 2, pptx: false, mp4: false, report: false, reportDetail: 'off', recording: true, allRecorded: false });
+    assert.deepEqual(outputsOf({}), { type: 2, pptx: true, mp4: false, report: true, reportDetail: 'full', recording: true, allRecorded: false }, 'settings saved before the switches existed');
+    // "Every line recorded before the MP4" only counts with the MP4 and recording both on.
+    assert.equal(outputsOf(normalizeSpinSettings({ outputMp4: true, outputMp4AllRecorded: true })).allRecorded, true);
+    assert.equal(normalizeSpinSettings({ outputMp4: false, outputMp4AllRecorded: true }).outputMp4AllRecorded, false);
+    assert.equal(normalizeSpinSettings({ outputMp4: true, outputRecording: false, outputMp4AllRecorded: true }).outputMp4AllRecorded, false);
+    for (const bad of [{ outputPptx: "no" }, { outputMp4: 1 }, { outputReport: null }, { outputRecording: "on" }, { outputMp4AllRecorded: 'yes' }]) assert.equal(normalizeSpinSettings(bad), null, JSON.stringify(bad));
+});
+test('Simulation type: PowerPoint and MP4 (2) by default; a narrative course (1) has no PowerPoint or MP4; 3 and 4 cannot be saved yet', () => {
+    assert.equal(normalizeSpinSettings(undefined).simulationType, 2);
+    assert.equal(outputsOf({}).type, 2, 'settings saved before the type existed');
+    const narrative = outputsOf(normalizeSpinSettings({ simulationType: 1, outputMp4: true, outputMp4AllRecorded: true }));
+    assert.deepEqual(narrative, { type: 1, pptx: false, mp4: false, report: true, reportDetail: 'full', recording: true, allRecorded: false });
+    for (const bad of [3, 4, 0, '2', 2.5, null]) assert.equal(normalizeSpinSettings({ simulationType: bad }), null, JSON.stringify(bad));
+    assert.deepEqual(SIMULATION_TYPES.map(type => [type.id, type.ready]), [[1, true], [2, true], [3, false], [4, false]]);
+    // Display only: changing the type never locks the assignment or starts a new version.
+    const at = settings => scoringOf({ rule: 'off', settings: normalizeSpinSettings(settings), requirements: {} });
+    assert.equal(at({ simulationType: 1 }), at({}));
+});
+test('Student outputs never change the scoring, so they never lock an assignment or start a new version', () => {
+    const at = settings => scoringOf({ rule: 'off', settings: normalizeSpinSettings(settings), requirements: {} });
+    assert.equal(at({ outputPptx: false, outputMp4: false, outputReport: false }), at({}));
+    assert.notEqual(at({ spinFactor: 1.5 }), at({}));
+});
+
+test('Report Part 1: full by default, hints or off; the older report switch and Part 1 always agree', () => {
+    const { reportDetailOf } = require('./settings');
+    assert.equal(normalizeSpinSettings(undefined).reportDetail, 'full');
+    assert.equal(reportDetailOf({}), 'full', 'settings saved before Part 1 existed');
+    assert.equal(reportDetailOf({ outputReport: false }), 'off', 'the older switch turned off means off');
+    const hints = normalizeSpinSettings({ reportDetail: 'hints' });
+    assert.deepEqual([hints.reportDetail, hints.outputReport, outputsOf(hints).report, outputsOf(hints).reportDetail], ['hints', true, true, 'hints']);
+    const off = normalizeSpinSettings({ reportDetail: 'off', outputReport: false });
+    assert.deepEqual([off.reportDetail, off.outputReport, outputsOf(off).report], ['off', false, false]);
+    // A client that changes only the switch on top of saved settings: the switch decides on or off.
+    assert.deepEqual(['reportDetail', 'outputReport'].map(k => normalizeSpinSettings({ reportDetail: 'hints', outputReport: false })[k]), ['off', false]);
+    assert.deepEqual(['reportDetail', 'outputReport'].map(k => normalizeSpinSettings({ reportDetail: 'off', outputReport: true })[k]), ['full', true]);
+    assert.deepEqual(['reportDetail', 'outputReport'].map(k => normalizeSpinSettings({ reportDetail: 'off' })[k]), ['off', false], 'a form that only sends Part 1');
+    assert.deepEqual([normalizeSpinSettings({ outputReport: false }).reportDetail], ['off'], 'an older form that only sends the switch');
+    assert.equal(normalizeSpinSettings({ reportDetail: 'some' }), null);
+    assert.equal(scoringOf({ rule: 'off', settings: hints, requirements: {} }), scoringOf({ rule: 'off', settings: normalizeSpinSettings(undefined), requirements: {} }), 'display only: it never changes the scoring');
 });

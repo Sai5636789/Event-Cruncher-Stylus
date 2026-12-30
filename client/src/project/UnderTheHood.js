@@ -4,6 +4,7 @@ import logo from '../ECS_logo6.png';
 import CorpusFiles from './CorpusFiles';
 import HoodCard from './HoodCard';
 import AssignmentsAdmin from './AssignmentsAdmin';
+import SimulationTypeMenu from './SimulationTypeMenu';
 import CorpusMapAdmin from './CorpusMapAdmin';
 import { fetchGuidance, GuidanceList } from './WorksheetGuidance';
 import { courseHeaders, getCourse, setCourse } from './courseScope';
@@ -59,6 +60,7 @@ export default function UnderTheHood() {
   const [notices, setNotices] = useState([]);
   const [course, setCourseState] = useState(getCourse);
   const [courses, setCourses] = useState([]);
+  const [coursesSaved, setCoursesSaved] = useState(0);   // a course saved outside the Assignments card: it reloads its list
   const [inherited, setInherited] = useState(false);
   const [ownCopies, setOwnCopies] = useState([]);
   const locked = busy || generating;
@@ -241,6 +243,8 @@ export default function UnderTheHood() {
             </p>
           )}
         </section>
+        <SimulationTypeMenu key={course || "default"} course={courses.find(item => item.id === course) || null} disabled={locked}
+          onSaved={saved => { setCourses(list => list.map(item => (item.id === saved.id ? { ...item, ...saved } : item))); setCoursesSaved(n => n + 1); }} />
         <p className="hood-intro">Build worksheet criteria from your corpus. Review and edit every suggestion before sharing it with students.</p>
         <form onSubmit={submit}>
           {error && <p className="hood-error" role="alert">{error}</p>}
@@ -410,10 +414,6 @@ export default function UnderTheHood() {
                     <input id="hood-cycle1-min-lines" type="number" min={0} max={60} value={settings.cycle1?.minScriptLines ?? 2}
                       onChange={event => { const minScriptLines = Math.max(0, Math.min(60, Math.round(Number(event.target.value) || 0))); change(current => ({ cycle1: { language: 'German', sceneCount: 2, requiredFaces: [], ...current.cycle1, minScriptLines } })); }} />
                   </fieldset>
-                  <fieldset><legend>Required worksheets before Spin</legend><p className="hood-help">Only checked worksheets are required. All others may be blank.</p>
-                    {faces.map(name => <label key={name} style={{ marginRight: '1rem' }}><input type="checkbox" checked={(settings.cycle1?.requiredFaces || []).includes(name)}
-                      onChange={event => { const checked = event.target.checked; change(current => ({ cycle1: { language: 'German', sceneCount: 2, ...current.cycle1, requiredFaces: checked ? [...(current.cycle1?.requiredFaces || []), name] : (current.cycle1?.requiredFaces || []).filter(face => face !== name) } })); }} /> {faceLabel(name)}</label>)}
-                  </fieldset>
                   <label htmlFor="hood-instructions">Skit generation instructions</label>
                   <p className="hood-help">Set the language level, tone, and grammar requirements for generated skits. Your existing generation instructions are preserved here.</p>
                   <textarea id="hood-instructions" rows={5} maxLength={4000} value={settings.adminInstructions}
@@ -446,7 +446,7 @@ export default function UnderTheHood() {
             </>
           )}
         </form>
-        <AssignmentsAdmin disabled={locked} onChange={gotCourses} />
+        <AssignmentsAdmin disabled={locked} onChange={gotCourses} reloadKey={coursesSaved} />
         {course && courses.find(item => item.id === course)?.rule === 'off'
           ? <HoodCard title="Corpus map" aria-label="Corpus map"><h2>Corpus map</h2><p>Not used: this course runs with <strong>Rule OFF</strong>, where Engine 2 checks the worksheet answers against your criteria instead. Switch the course to Rule ON in the Assignments card to use a corpus map.</p></HoodCard>
           : (() => { const settings = courses.find(item => item.id === course)?.settings || {};

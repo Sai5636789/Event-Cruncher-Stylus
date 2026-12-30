@@ -56,22 +56,38 @@ test('link and image problems are shown, and the report can be downloaded', asyn
   expect(screen.getByRole('button', { name: 'Download report' })).toBeTruthy();
 });
 
-test('Run Engine 2: nothing is called until the button is pressed, then the check runs and the top appears', async () => {
+test('the Spin runs the check: nothing is called until the run key goes up; reopening the window (a new panel, same key) never runs it twice', async () => {
   let checks = 0;
   setup({
     '/api/engine2/result': () => reply({ result: null, stale: false }),
     '/api/engine2/check': () => { checks++; return reply({ result: result([item()]), stale: false }); },
   });
-  const { rerender } = render(<ReviewPanel compact runKey={0} />);
-  await screen.findByText(/Press/);
-  expect(screen.queryByRole('button', { name: /Check/ })).toBeNull();      // no second button of its own
+  const ran = { current: 0 };
+  const { rerender, unmount } = render(<ReviewPanel compact runKey={0} ranKeyRef={ran} />);
+  await screen.findByText(/Your report appears here after the Spin/);
   expect(screen.queryByLabelText(/Assignment/)).toBeNull();                 // no assignment chooser in the workspace
   expect(checks).toBe(0);                                                   // never runs by itself
-  rerender(<ReviewPanel compact runKey={1} />);
+  rerender(<ReviewPanel compact runKey={1} ranKeyRef={ran} />);             // a Spin
   await screen.findByText('spinning top');
   expect(checks).toBe(1);
-  rerender(<ReviewPanel compact runKey={1} />);                             // a re-render alone does not call the API again
+  rerender(<ReviewPanel compact runKey={1} ranKeyRef={ran} />);             // a re-render alone does not call the API again
+  unmount();
+  render(<ReviewPanel compact runKey={1} ranKeyRef={ran} />);               // the workspace window opened again
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Check again' })).toBeEnabled());
   expect(checks).toBe(1);
-  rerender(<ReviewPanel compact runKey={2} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Check again' }));     // after edits, the student checks again
   await waitFor(() => expect(checks).toBe(2));
+});
+
+test('Report Part 1 as hints or off: no explanations, and the student is told why', async () => {
+  const hinted = { ...result([item({ verdict: 'wrong' })]), detail: 'hints' };
+  delete hinted.items[0].finding;
+  setup({ '/api/engine2/result': () => reply({ result: hinted, stale: false }) });
+  const { unmount } = render(<ReviewPanel compact runKey={0} />);
+  await screen.findByText(/Your instructor shows hints/);
+  expect(screen.getByText(/Look at this point again\./)).toBeTruthy();
+  unmount();
+  setup({ '/api/engine2/result': () => reply({ result: { ...result([]), detail: 'off' }, stale: false }) });
+  render(<ReviewPanel compact runKey={0} />);
+  await screen.findByText(/turned off the findings/);
 });

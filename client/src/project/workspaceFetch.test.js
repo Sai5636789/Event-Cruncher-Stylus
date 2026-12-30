@@ -1,25 +1,55 @@
-// An expired university login pauses ECS (the page and its work stay); a sign-out or another account locks it.
+// An expired login reloads the page to sign in (once a minute; otherwise it pauses); a sign-out or another account locks it.
 const json = (status, body, extra = {}) => ({ ok: status >= 200 && status < 300, status, type: 'basic', json: async () => body,
   clone() { return this; }, ...extra });
 
 let mod;
 let calls;
 let answer;
+const realLocation = window.location;
+afterAll(() => { window.location = realLocation; });
 beforeEach(() => {
   jest.resetModules();
   localStorage.clear(); sessionStorage.clear();
   calls = [];
   answer = () => json(200, { userId: 7 });
   window.fetch = jest.fn(async (url, options = {}) => { calls.push({ url, options }); return answer(url, options); });
+  delete window.location;
+  window.location = { ...realLocation, reload: jest.fn() };
   mod = require('./workspaceFetch');
   mod.setWorkspaceIdentity(7, 'shibboleth', '/Shibboleth.sso/Logout');
 });
 
-test('"login required" pauses the page instead of locking it', async () => {
+test('"login required" goes to sign in by reloading, without locking or clearing the page', async () => {
   answer = () => json(401, { code: 'WORKSPACE_LOGIN_REQUIRED' });
   await mod.workspaceFetch('/api/avdata/7');
+  expect(window.location.reload).toHaveBeenCalledTimes(1);
   expect(mod.getWorkspaceIdentity()).toMatchObject({ loginExpired: true, locked: false });
   expect(calls[0].options.redirect).toBe('manual');
+});
+
+test('when the login ends, the page goes to sign in by itself, with no click', async () => {
+  jest.useFakeTimers();
+  try {
+    mod.watchLoginEnd(Date.now() + 5000);
+    answer = () => json(401, { code: 'WORKSPACE_LOGIN_REQUIRED' });
+    jest.advanceTimersByTime(4000);
+    expect(calls).toHaveLength(0);
+    jest.advanceTimersByTime(2500);
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    expect(calls.map(c => c.url)).toEqual(['/api/workspace/session']);
+    jest.useRealTimers();
+    for (let i = 0; i < 20 && !window.location.reload.mock.calls.length; i++) await new Promise(r => setTimeout(r, 5));
+    expect(window.location.reload).toHaveBeenCalledTimes(1);
+  } finally { jest.useRealTimers(); }
+});
+
+test('going to sign in happens at most once a minute, so a sign-in that does not take cannot loop', async () => {
+  answer = () => json(401, { code: 'WORKSPACE_LOGIN_REQUIRED' });
+  await mod.workspaceFetch('/api/avdata/7');
+  await mod.workspaceFetch('/api/avdata/7');
+  expect(window.location.reload).toHaveBeenCalledTimes(1);
+  expect(mod.goToSignIn(Date.now() + 61000)).toBe(true);
+  expect(window.location.reload).toHaveBeenCalledTimes(2);
 });
 
 test('a redirect to the university login counts as an expired login', async () => {

@@ -1,7 +1,17 @@
-/* Scoped to the six worksheet panels; keep other dialogs independent. */
-.text-input-overlay.ecs-worksheet-panel {
-  max-height: 90vh;
-  max-height: 90dvh;
+/* Scoped to the six worksheet panels; keep other dialogs independent.
+   The panel sits in the band between the top bar (56px) and the tool bar above the footer (bottom 124px), centred
+   there, and scrolls inside when a long answer makes it taller, so its heading and Save button can always be reached
+   (the page itself does not scroll). The level pages' own ".tetrahedral-level .text-input-overlay" (top: 50%) loads
+   later, so the position also names that ancestor to win. */
+.text-input-overlay.ecs-worksheet-panel,
+.tetrahedral-level .text-input-overlay.ecs-worksheet-panel {
+  --ecs-panel-top: 64px;
+  --ecs-panel-bottom: 124px;
+  top: calc(var(--ecs-panel-top) + (100vh - var(--ecs-panel-top) - var(--ecs-panel-bottom)) / 2);
+  top: calc(var(--ecs-panel-top) + (100dvh - var(--ecs-panel-top) - var(--ecs-panel-bottom)) / 2);
+  transform: translateY(-50%);
+  max-height: calc(100vh - var(--ecs-panel-top) - var(--ecs-panel-bottom));
+  max-height: calc(100dvh - var(--ecs-panel-top) - var(--ecs-panel-bottom));
   overflow-y: auto;
   overflow-x: hidden;
   box-sizing: border-box;
@@ -104,3 +114,7 @@
   max-height: none;
   min-height: 0;
 }
+
+/* After the first Spin the faces are read-only (server/facesLock.js). */
+.ecs-worksheet-panel .ecs-faces-locked { margin: .4rem 0 .6rem; padding: .55rem .75rem; border-radius: 6px; background: #fff7e0; border: 1px solid #e6c766; color: #4a3b00; font-size: .92rem; }
+.ecs-worksheet-panel textarea[readonly] { background: #f6f7f9; color: #333; cursor: default; }

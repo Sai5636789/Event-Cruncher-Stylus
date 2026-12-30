@@ -4,7 +4,7 @@
 const OpenAI = require('openai');
 const sharp = require('sharp');
 
-const SIZES = { wide: [1280, 720], square: [256, 256], prop: [420, 300] };
+const SIZES = { wide: [1280, 720], square: [256, 256], prop: [420, 300], illustration: [1280, 720] };
 
 function imageConfig(env = process.env) {
     const key = env.ECS_IMAGE_API_KEY || '', model = env.ECS_IMAGE_MODEL || '';
@@ -18,6 +18,8 @@ const PROMPTS = {
     background: text => `${text}. The place is empty and deserted, quiet and still, just before anyone arrives. Signs and shop fronts are blank and unlettered. Wide stage backdrop, semi-realistic digital painting, soft daylight, plain surfaces.`,
     avatar: (look, gender) => `Close-up cartoon avatar portrait of a ${person(gender)}${look ? ', ' + look : ''}. The face fills the frame: head and shoulders only, cropped at the chest, facing forward, friendly expression, flat vector illustration, plain pale background. An invented character, not a real or famous person.`,
     prop: text => `${text}. One simple subject, clean flat colourful illustration, centred, isolated on a plain white background, no text, no lettering.`,
+    // A picture in a Narrative with Visualizations (simulation type 1): a book illustration, sharp, not softened.
+    illustration: text => `${text}. Detailed book illustration, semi-realistic digital painting, warm natural light, rich colours. No text, no lettering, no captions. Invented people only, never a real or famous person's likeness.`,
 };
 
 // Every picture the script needs, in the order the slides need them. owner says which slide element uses it.
@@ -44,6 +46,7 @@ async function fitPicture(buffer, shape) {
     }
     // Backgrounds are softened like a stage backdrop: the characters and bubbles stand out, and any stray lettering
     // the image model adds (it often does for signs) can no longer be read as words.
+    if (shape === 'illustration') return image.resize({ width, height, fit: 'cover' }).jpeg({ quality: 86 }).toBuffer();
     if (shape === 'wide') return image.resize({ width, height, fit: 'cover' }).blur(1.8).modulate({ brightness: 1.06, saturation: 0.85 }).jpeg({ quality: 84 }).toBuffer();
     return image.resize({ width, height, fit: 'cover', position: 'top' }).png().toBuffer();
 }
@@ -59,7 +62,7 @@ function createImageEngine(env = process.env) {
             // NaviGator's Flux otherwise answers with an http:// link on a campus-only host, so ask for the picture inline.
             // gpt-image models always answer inline and refuse response_format.
             const inline = /^gpt-image/.test(config.model) ? {} : { response_format: 'b64_json' };
-            try { result = await client.images.generate({ model: config.model, prompt: job.prompt, n: 1, size: job.shape === 'wide' ? config.wide : config.square, ...inline }, { signal }); }
+            try { result = await client.images.generate({ model: config.model, prompt: job.prompt, n: 1, size: job.shape === 'wide' || job.shape === 'illustration' ? config.wide : config.square, ...inline }, { signal }); }
             catch (cause) {
                 const error = new Error(cause.status === 429 ? 'The university image service is busy.' : 'The university image service could not make this picture.');
                 error.status = 503; throw error;

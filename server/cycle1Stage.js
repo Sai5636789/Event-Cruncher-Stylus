@@ -44,9 +44,12 @@ function plan(script) {
     for (const scene of script.scenes) {
         const stage = [...new Set([...(scene.onStage || []), ...scene.lines.map(l => l.speakerId), ...scene.lines.flatMap(l => (l.reactions || []).map(r => r.speakerId))])].filter(id => byId.has(id)).slice(0, 6);
         const base = { sceneId: scene.id, stage, pose: scene.pose === 'sitting' ? 'sitting' : 'standing' };
-        let entering = (scene.entering || []).filter(id => stage.includes(id));
+        // Who walks in: the scene's walk-in on its first slide, and each line's own walk-in on that line's slide.
+        const onStage = list => (list || []).filter(id => stage.includes(id));
+        let entering = onStage(scene.entering);
         if (scene.narration) { slides.push({ ...base, key: 'narr_' + scene.id, kind: 'narration', heading: scene.title, text: scene.narration, entering }); entering = []; }
         for (const line of scene.lines) {
+            entering = [...new Set([...entering, ...onStage(line.entering)])];
             slides.push({ ...base, key: line.id, kind: 'line', lineId: line.id, speakerId: line.speakerId, name: byId.get(line.speakerId)?.name || '', direction: line.stageDirection || '', text: line.text, thoughtWords: line.thoughtWords || '', hasPicture: !!line.thoughtPicture, reactions: (line.reactions || []).filter(r => stage.includes(r.speakerId) && r.speakerId !== line.speakerId), entering });
             entering = [];
         }
@@ -240,8 +243,9 @@ async function slideSvg(slide, script, art, options = {}) {
     return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${parts.join('')}</svg>`;
 }
 async function slidePicture(slide, script, art, options = {}) {
-    const svg = Buffer.from(await slideSvg(slide, script, art, options));
-    return options.only ? sharp(svg, { limitInputPixels: false }).png().toBuffer() : sharp(svg, { limitInputPixels: false }).flatten({ background: '#ffffff' }).jpeg({ quality: 86 }).toBuffer();
+    // scale 1.5 draws the same slide at 1920 × 1080 (for the MP4); the drawing is vector, so it stays sharp.
+    const svg = Buffer.from(await slideSvg(slide, script, art, options)), input = () => sharp(svg, { limitInputPixels: false, density: 72 * (options.scale || 1) });
+    return options.only ? input().png().toBuffer() : input().flatten({ background: '#ffffff' }).jpeg({ quality: options.scale ? 92 : 86 }).toBuffer();
 }
 
 // ---------- PowerPoint (real, editable shapes) ----------
@@ -321,32 +325,4 @@ async function exportPptx(script, version, target, art) {
 // ---------- MP4 ----------
 // audioFor(slide) gives the slide's clip path or null. Silent slides hold for a few seconds; walk-ins move the arriving
 // characters in from the left during the first two seconds.
-async function exportMp4(script, target, { art, audioFor, duration, run, work }) {
-    const slides = plan(script), chunks = []; let total = 0;
-    for (const [n, slide] of slides.entries()) {
-        const clip = await audioFor(slide), spoken = clip ? await duration(clip) : 0;
-        const seconds = Math.max(clip ? spoken + 0.5 : slide.kind === 'title' ? 3.5 : 5, slide.entering.length ? WALK_SECONDS + 1 : 0);
-        total += seconds; if (total > 1800) throw new Error('Draft videos are limited to 30 minutes.');
-        const frame = path.join(work, `frame-${n}.jpg`), segment = path.join(work, `segment-${n}.mp4`), inputs = [], filters = [];
-        if (slide.entering.length) {
-            const L = layout(slide), dx = Math.max(...L.actors.filter(a => slide.entering.includes(a.id)).map(a => a.right + 20));
-            const sprite = path.join(work, `sprite-${n}.png`);
-            await fs.writeFile(frame, await slidePicture(slide, script, art, { hide: slide.entering }));
-            await fs.writeFile(sprite, await slidePicture(slide, script, art, { only: slide.entering }));
-            inputs.push('-loop', '1', '-framerate', '15', '-i', frame, '-loop', '1', '-framerate', '15', '-i', sprite);
-            filters.push('-filter_complex', `[0:v][1:v]overlay=x='if(lt(t,${WALK_SECONDS}),-${dx}*(1-t/${WALK_SECONDS}),0)':y=0,format=yuv420p[v]`, '-map', '[v]');
-        } else {
-            await fs.writeFile(frame, await slidePicture(slide, script, art));
-            inputs.push('-loop', '1', '-framerate', '15', '-i', frame);
-            filters.push('-map', '0:v', '-pix_fmt', 'yuv420p');
-        }
-        const audioIndex = slide.entering.length ? 2 : 1;
-        if (clip) inputs.push('-i', clip); else inputs.push('-f', 'lavfi', '-i', 'anullsrc=r=24000:cl=mono');
-        await run('ffmpeg', ['-nostdin', '-y', '-loglevel', 'error', '-threads', '1', '-filter_threads', '1', ...inputs, ...filters, '-map', `${audioIndex}:a`, '-af', 'apad', '-t', seconds.toFixed(2), '-r', '15', '-c:v', 'libx264', '-threads', '1', '-preset', 'ultrafast', '-c:a', 'aac', '-ar', '24000', '-ac', '1', segment], { timeout: 180000, maxBuffer: 1000000 });
-        chunks.push(segment);
-    }
-    const list = path.join(work, 'concat.txt'); await fs.writeFile(list, chunks.map(file => `file '${file}'`).join('\n'));
-    await run('ffmpeg', ['-nostdin', '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', target], { timeout: 180000, maxBuffer: 1000000 });
-}
-
-module.exports = { RENDER, WALK_SECONDS, plan, layout, spokenText, createArt, slidePicture, exportPptx, exportMp4, hashOf, avatarSvg, backgroundSvg };
+module.exports = { RENDER, WALK_SECONDS, WIDTH: W, plan, layout, spokenText, createArt, slidePicture, exportPptx, hashOf, avatarSvg, backgroundSvg };

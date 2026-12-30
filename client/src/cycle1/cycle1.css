@@ -49,5 +49,85 @@
 .skit-player { margin: 0 0 1rem; }
 .skit-player-stage { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #eef2f6; border: 1px solid #c8d3de; border-radius: 6px; overflow: hidden; }
 .skit-player-stage img, .cycle1-workspace .skit-player-stage video { display: block; width: 100%; height: 100%; margin: 0; object-fit: contain; }
+.skit-player-stage .skit-player-walkers { position: absolute; inset: 0; animation: skit-walk-in 2s ease-in-out both; }
+@keyframes skit-walk-in { from { transform: translateX(var(--walk-from, -30%)); } to { transform: translateX(0); } }
+@media (prefers-reduced-motion: reduce) { .skit-player-stage .skit-player-walkers { animation: none; } }
 .skit-player-wait { display: flex; height: 100%; align-items: center; justify-content: center; color: #596a7b; }
 .skit-player-controls { margin: .6rem 0 .2rem; }
+/* The PowerPoint window: slides on the left, the edit form for the slide shown on the right (step 3, Edit PPTX). */
+.cycle1-review.deck-dialog { width: min(1280px, 98vw); }
+.deck-split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); gap: 16px; align-items: start; }
+@media (max-width: 960px) { .deck-split { grid-template-columns: 1fr; } }
+.deck-form h3 { margin: 0 0 .4rem; }
+.deck-form fieldset { border: 1px solid #c8d3de; border-radius: 6px; margin: 0 0 .8rem; padding: .2rem .8rem .6rem; }
+.deck-form legend { font-weight: 700; padding: 0 .3rem; }
+.deck-form label { margin: .5rem 0; }
+.deck-form input[type="text"], .deck-form select { display: block; width: 100%; box-sizing: border-box; padding: .5rem; border: 1px solid #9eafbe; border-radius: 4px; color: #172033; background: #fff; font: inherit; font-weight: 400; margin-top: .2rem; }
+.deck-form .deck-inline { display: inline-flex; align-items: center; gap: .35rem; margin: .2rem .9rem .2rem 0; font-weight: 400; }
+.deck-form .deck-inline select { display: inline-block; width: auto; margin: 0; }
+.deck-group { margin: .5rem 0; }
+.deck-group-label { display: block; font-weight: 600; margin-bottom: .2rem; }
+.deck-hint { font-weight: 400; }
+.deck-versions, .deck-log, .deck-video { margin-top: 1rem; }
+.deck-video summary { font-weight: 700; cursor: pointer; }
+.deck-steps { margin: .6rem 0; padding-left: 1.4rem; line-height: 1.9; }
+.deck-steps li.done { color: #2e6b34; }
+.deck-steps button { margin-left: .4rem; }
+.cycle1-warning { color: #8a5300; background: #fff4e0; border-radius: 6px; padding: .4rem .6rem; }
+.deck-video-voices { border: 0; padding: 0; margin: .5rem 0; display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; }
+.deck-video-voices legend { font-weight: 600; padding: 0; margin-bottom: .3rem; }
+.deck-video-player { display: block; width: 100%; max-width: 960px; aspect-ratio: 16 / 9; background: #000; border-radius: 6px; margin-top: .5rem; }
+.deck-versions summary, .deck-log summary { font-weight: 700; cursor: pointer; }
+.deck-versions li, .deck-log li { margin: .4rem 0; line-height: 1.5; }
+.deck-log ol { padding-left: 1.4rem; }
+.deck-form textarea, .deck-form input[type="text"], .deck-form select { font: inherit; font-weight: 400; }
+.deck-form > .cycle1-actions { position: sticky; bottom: -1.2rem; margin: 0 -.2rem; padding: .7rem .2rem 1.2rem; background: #fff; }
+.deck-delete { color: #892b2b; border-color: #c9a3a3; }
+
+/* Record your lines: the line list on the left, the line being recorded on the right. */
+.cycle1-review.record-dialog { width: min(1100px, 96vw); }
+.record-progress { font-weight: 600; margin-right: 8px; }
+.record-layout { display: grid; grid-template-columns: minmax(220px, 32%) 1fr; gap: 16px; align-items: start; }
+.record-lines { list-style: none; margin: 0; padding: 0; max-height: 62vh; overflow-y: auto; border: 1px solid #ddd6c8; border-radius: 6px; }
+.record-lines li + li { border-top: 1px solid #eee7d8; }
+.record-line { display: grid; gap: 2px; width: 100%; padding: 8px 10px; border: 0; border-radius: 0; background: #fff; text-align: left; cursor: pointer; font: inherit; }
+.record-line[aria-current="true"] { background: #fff4d6; box-shadow: inset 3px 0 0 #b8860b; }
+.record-line-who { font-weight: 600; }
+.record-line-text { color: #333; font-size: 14px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.record-line-status { font-size: 13px; }
+.record-recorded .record-line-status { color: #2e6b2e; }
+.record-missing .record-line-status { color: #6b6b6b; }
+.record-outdated .record-line-status { color: #a04a00; }
+.record-line-panel { display: grid; gap: 10px; }
+.record-picture { width: 100%; max-height: 300px; object-fit: contain; border-radius: 6px; background: #f4f1ea; }
+.record-text { font-size: 1.35rem; line-height: 1.4; margin: 0; }
+.record-controls { align-items: center; }
+.record-button { min-width: 110px; }
+.record-on { background: #a3192f !important; border-color: #a3192f !important; }
+.record-count, .record-time { font-variant-numeric: tabular-nums; font-weight: 600; }
+.record-draft { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.record-meter { height: 8px; background: #eee; border-radius: 4px; overflow: hidden; }
+.record-meter span { display: block; height: 100%; background: #3c8d3c; transition: width 80ms linear; }
+.record-takes-title { margin: 6px 0 0; font-size: 1rem; }
+.record-takes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.record-takes li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid #e3dccd; border-radius: 6px; }
+.record-take-chosen { background: #f2f8ef; border-color: #9cc59c !important; }
+.record-takes audio { height: 32px; }
+.record-pending { padding: 8px 12px; border: 1px solid #e8c95a; border-radius: 6px; background: #fff7d6; margin-bottom: 10px; }
+.record-pending ul { margin: 6px 0 0; padding-left: 18px; }
+@media (max-width: 760px) { .record-layout { grid-template-columns: 1fr; } .record-lines { max-height: 30vh; } }
+
+/* Narrative with Visualizations (simulation type 1) */
+.narrative-text { margin-top: .8rem; line-height: 1.6; color: #172033; }
+.narrative-text h3 { margin: .4rem 0 1rem; }
+.narrative-text h3 .cycle1-muted { font-size: .85rem; font-weight: 400; }
+.narrative-section { margin: 0 0 1.4rem; }
+.narrative-section h4 { margin: 0 0 .5rem; font-size: 1.1rem; }
+.narrative-section p { margin: 0 0 .7rem; text-align: justify; }
+.narrative-picture { display: block; width: 100%; max-height: 380px; object-fit: cover; border-radius: 6px; margin: .3rem 0 .8rem; background: #eef2f6; }
+.narrative-picture-note { padding: .6rem .8rem; border: 1px dashed #9eafbe; border-radius: 6px; color: #4a5a6a; font-size: .9rem; }
+.narrative-files { padding: .6rem .8rem; background: #eef7ee; border-radius: 6px; }
+.narrative-edit fieldset { border: 1px solid #c8d3de; border-radius: 6px; margin: .8rem 0; padding: .4rem .9rem .6rem; }
+.narrative-edit legend { font-weight: 700; padding: 0 .3rem; }
+.narrative-edit input { display: block; width: 100%; box-sizing: border-box; padding: .5rem .6rem; border: 1px solid #9eafbe; border-radius: 4px; font-weight: 400; color: #172033; background: #fff; }
+.narrative-edit textarea, .narrative-edit input { font: inherit; font-weight: 400; line-height: 1.5; margin-top: .3rem; }

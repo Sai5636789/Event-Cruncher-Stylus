@@ -24,6 +24,9 @@ function app({ acts, cycle1 = { holdSpinUntilScript: true, minScriptLines: 2 } }
     const db = {
         query: async () => [[]],
         execute: async (sql, params) => {
+            // facesLock: the draft has a skit once the Spin made one.
+            if (/FROM cycle1_tabs t JOIN cycle1_projects/.test(sql)) return [store.spun ? [{ 1: 1 }] : []];
+            if (/FROM narrative_projects/.test(sql)) return [[]];
             if (/FROM recording_tab_drafts/.test(sql)) return [[{ data: JSON.stringify({ scriptId: 'script_1', speechActs: store.acts, scriptDraftLines: [] }) }]];
             if (/INSERT INTO recording_tab_previews/.test(sql)) { store.preview = JSON.parse(params[2]); return [{}]; }
             if (/INSERT INTO skit_script_state/.test(sql)) { const same = store.state?.hash === params[2]; store.state = { hash: params[2], built: true, complete: same ? store.state.complete : false }; return [{}]; }
@@ -86,6 +89,8 @@ test('after the first Spin replaces the Speech Acts, a completed script still le
         store.spun = true;                                                                                  // the Spin made a skit for this draft…
         store.acts = [act('g1', 'Hans', 'Generierte Zeile.'), act('g2', 'Alice', 'Noch eine.')];          // …and its lines replaced the Speech Acts
         await guardSpin(ctx);                                                                               // "Generate new draft" is not blocked
+        const locked = await call(url, '/build', {});                                                      // the faces (and Speech Acts) are locked now
+        assert.equal(locked.status, 409); assert.equal((await locked.json()).code, 'FACES_LOCKED');
         await call(url, '/complete', { complete: false });                                                  // the student reopens the script
         await assert.rejects(guardSpin(ctx), error => error.code === 'SCRIPT_REQUIRED');
     } finally { s.close(); }

@@ -1,11 +1,13 @@
-import appConfig from '../config/appConfig';
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { workspaceFetch, workspaceUrl } from '../project/workspaceFetch';
-import { getRecordingContext } from '../project/recordingTab';
 import ReviewPanel from '../review/ReviewPanel';
 import ScriptFirstPanel from './ScriptFirstPanel';
-import SkitPlayer from './SkitPlayer';
+import DeckEditor from './DeckEditor';
+import VersionList from './VersionList';
+import RecordLines from './RecordLines';
+import NarrativeWorkspace from './NarrativeWorkspace';
 import './cycle1.css';
+import { requestError, whenFree } from '../project/whenFree';
 const BUSY = /Another step is running/;
 const api = async (path, data, method, signal) => {
   // While the slides are being made, a build step holds the draft for up to a few minutes; other steps wait for it.
@@ -13,20 +15,21 @@ const api = async (path, data, method, signal) => {
   let response, result;
   for (;;) {
     response = await workspaceFetch('/api/cycle1' + path, { signal, ...(method ? { method } : data === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }) });
-    result = await response.json();
+    result = await response.json().catch(() => ({}));   // a gateway page while the server restarts is not JSON
     if (!(response.status === 409 && BUSY.test(result.error || '') && Date.now() < until)) break;
     await new Promise(resolve => setTimeout(resolve, 3000));
   }
-  if (!response.ok) { const error = new Error(result.error || 'Could not complete this Cycle 1 step.'); error.retryable = result.retryable; error.busyDelay = response.status === 429 && result.code === 'SERVICE_BUSY' ? Number(result.retryAfter) : 0; throw error; }
+  if (!response.ok) throw requestError(response.status, result, 'Could not complete this Cycle 1 step.');
   return result;
 };
 const allLines = script => script?.scenes.flatMap(scene => scene.lines) || [];
-const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, beforeSpin, onSpinAnimation, onReopen, onBusyChange, onDraftStateChange }, ref) {
-  const [state, setState] = useState(null), [projects, setProjects] = useState([]);
+const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, beforeSpin, onSpinAnimation, onBusyChange, onDraftStateChange }, ref) {
+  const [state, setState] = useState(null);
   const [busy, setBusy] = useState(false), [status, setStatus] = useState(''), [error, setError] = useState('');
   const [workspaceOpen, setWorkspaceOpen] = useState(false), [scriptGate, setScriptGate] = useState('');
   const [view, setView] = useState('skit');     // the workspace shows either the skit or its Engine 2 result, never both at once
-  const [engineRuns, setEngineRuns] = useState(0), [engineBusy, setEngineBusy] = useState(false);   // one run of Engine 2 for each press of its button
+  // One Spin makes the draft and its report: each saved Spin runs Engine 2 once (reportRan remembers it across reopening the window).
+  const [engineRuns, setEngineRuns] = useState(0), [engineBusy, setEngineBusy] = useState(false), reportRan = useRef(0);
   const [open, setOpen] = useState(false), [edits, setEdits] = useState({}), [history, setHistory] = useState([]), [showHistory, setShowHistory] = useState(false);
   const workspacePanel = useRef(null), deckPanel = useRef(null);
   const panel = useRef(null), returnFocus = useRef(null), lock = useRef(false), requestId = useRef(null);
@@ -37,13 +40,22 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
   const buildActive = useRef(false), buildStarted = useRef('');
   useEffect(() => () => { spinActive.current = false; buildActive.current = false; audioStop.current?.abort(); }, []);
   const script = state?.script, project = state?.project;
+  // Student outputs (Under the Hood): what this course lets students make. Not sent (an older server): everything as before.
+  const pptxOn = state?.outputs?.pptx !== false, reportOn = state?.outputs?.report !== false, recordingOn = state?.outputs?.recording !== false;
+  const [recordOpen, setRecordOpen] = useState(false);   // "Record your lines", in its own window
+  const [queueNote, setQueueNote] = useState('');   // the place in line while the PowerPoint waits for its turn
+  const [recordFromDeck, setRecordFromDeck] = useState(false), [recordings, setRecordings] = useState(0);   // opened from the PowerPoint window's MP4 steps; times it was closed
+  const shownView = reportOn ? view : 'skit';
+  // Simulation type 1 (Under the Hood): the course makes a narrative with pictures instead of a skit; its own window does everything.
+  const narrativeOn = state?.outputs?.type === 1, narrativeRef = useRef(null);
+  const afterApproval = pptxOn ? ' to make the PowerPoint' : '';
   useEffect(() => {
-    onDraftStateChange?.({ hasDraft: !!script, approved: !!script && project?.reviewedVersion === project?.version, running: !!project?.busy });
-  }, [script, project?.reviewedVersion, project?.version, project?.busy, onDraftStateChange]);
-  const list = useCallback(async () => { const data = await api('/projects'); setProjects(data.projects); }, []);
+    if (state?.outputs?.type === 1) return;   // the narrative window reports its own draft
+    onDraftStateChange?.({ hasDraft: !!script, approved: !!script && project?.reviewedVersion === project?.version, running: !!project?.busy, pptx: pptxOn });
+  }, [state?.outputs?.type, script, project?.reviewedVersion, project?.version, project?.busy, pptxOn, onDraftStateChange]);
   useEffect(() => {
     let active = true;
-    Promise.all([api('/current'), api('/projects')]).then(([current, saved]) => { if (active) { setState(current); setProjects(saved.projects); } }).catch(reason => { if (active) setError(reason.message); });
+    api('/current').then(current => { if (active) setState(current); }).catch(reason => { if (active) setError(reason.message); });
     return () => { active = false; };
   }, []);
   useEffect(() => {
@@ -57,7 +69,8 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
     let latest = start, again = retry;
     try {
       while (buildActive.current && latest.build && !latest.build.done) {
-        try { latest = await api(`/projects/${latest.project.id}/build`, { version: latest.project.version, retry: again }); again = false; }
+        // Many PowerPoints being made at once: the step waits its turn (the server keeps the place) and carries on.
+        try { const from = latest, body = { version: from.project.version, retry: again }; latest = await whenFree(() => api(`/projects/${from.project.id}/build`, body), { onWait: setQueueNote, keepGoing: () => buildActive.current }); again = false; setQueueNote(''); }
         catch (reason) {
           // A saved edit or a new Spin made a new version: its own build starts from the reopened draft.
           if (/has changed/.test(reason.message)) return;
@@ -67,18 +80,21 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
       }
       if (latest.build?.images.failed > 0) setBuildFailed(true);
     } catch (reason) { setError(reason.message); }
-    finally { buildActive.current = false; setBuilding(false); }
+    finally { buildActive.current = false; setBuilding(false); setQueueNote(''); }
   }
   // Opening the PowerPoint window of an approved skit whose PowerPoint is not finished carries on making it.
   useEffect(() => {
-    const key = project ? `${project.id}:${project.version}` : '';
-    if (!deckOpen || !script || project.reviewedVersion !== project.version || !state?.build || state.build.done || project?.busy || buildStarted.current === key) return;
+    // The skit is part of the key: a walk-in change is saved into the same version and has to be built too.
+    const key = project ? `${project.id}:${project.version}:${JSON.stringify(script)}` : '';
+    // A build still running for an older version (a slide was just saved) finishes first; this then runs again.
+    if (!deckOpen || !script || project.reviewedVersion !== project.version || !state?.build || state.build.done || project?.busy || buildActive.current || buildStarted.current === key) return;
     buildStarted.current = key; runBuild(state);
   });
   // The PowerPoint button, after Approve and in the ECS toolbar: only an approved skit gets one.
   function createPowerPoint() {
     if (!script) { setWorkspaceOpen(true); setError('Use the atom button to generate a skit first.'); return; }
     if (project.reviewedVersion !== project.version) { setWorkspaceOpen(true); setError('Approve the skit before making its PowerPoint.'); return; }
+    if (!pptxOn) { setWorkspaceOpen(true); setError('Your instructor has turned off the PowerPoint for this course.'); return; }
     setError(''); setDeckOpen(true);
   }
   const begin = () => { if (lock.current) return false; lock.current = true; setBusy(true); onBusyChange?.(true); setError(''); return true; };
@@ -96,7 +112,7 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
       await beforeSpin();
       onSpinAnimation();
       requestId.current ||= crypto.randomUUID();
-      const deadline = Date.now() + 10 * 60 * 1000;
+      const deadline = Date.now() + 30 * 60 * 1000;   // a whole class spinning at once waits its turn
       let data;
       while (spinActive.current) {
         setStatus('Generating and validating your German draft…');
@@ -106,12 +122,15 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
         } catch (reason) {
           const delay = (reason.busyDelay + Math.random() * 5) * 1000;
           if (!(reason.busyDelay > 0) || Date.now() + delay > deadline) throw reason;
-          setStatus(`Spin is busy. Retrying in ${Math.ceil(delay / 1000)} seconds. Keep this worksheet open.`);
+          setStatus(reason.position ? `${reason.message} Keep this worksheet open.` : `Spin is busy. Retrying in ${Math.ceil(delay / 1000)} seconds. Keep this worksheet open.`);
           await new Promise(resolve => setTimeout(resolve, delay));
         }
       }
       if (!spinActive.current) { end(); return; }
-      requestId.current = null; setState(data); await list(); setStatus('New draft saved. Read it, edit it if you want, then approve it to make the PowerPoint.');
+      requestId.current = null; setState(data);
+      const report = data.outputs?.report !== false;
+      if (report) setEngineRuns(n => n + 1);
+      setStatus(`New draft saved${report ? ', and Engine 2 is writing its report' : ''}. Read it, edit it if you want, then approve it${data.outputs?.pptx === false ? '' : ' to make the PowerPoint'}.`);
     } catch (reason) { setError(reason.message); setStatus(''); }
     end();
   }
@@ -119,29 +138,25 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
     if (!begin()) return;
     try {
       const data = await api(`/projects/${project.id}/review`, { version: project.version, finish: true, lines: allLines(script).map(line => ({ id: line.id, text: line.text, comment: line.comment || '' })) });
-      setState(data); setStatus('Skit approved. Press Create PowerPoint to make its slides.');
+      setState(data); setStatus(data.outputs?.pptx === false ? 'Skit approved.' : 'Skit approved. Press Create PowerPoint to make its slides.');
     } catch (reason) { setError(reason.message); } finally { end(); }
   }
   async function clearDrafts() {
-    if (!projects.length && !script) { setStatus('There are no saved drafts to clear.'); return; }
+    if (!script) { setStatus('There is no skit to clear.'); return; }
     if (!window.confirm('Delete this skit and its saved versions, audio and exports? Your worksheet answers are kept. This cannot be undone.')) return;
     if (!begin()) return;
     try {
       await api('/projects', undefined, 'DELETE');
-      setState({ project: null }); setProjects([]); requestId.current = null; setStatus('This skit was cleared.');
+      setState({ project: null }); requestId.current = null; setStatus('This skit was cleared.');
     } catch (reason) { setError(reason.message); } finally { end(); }
   }
   function openFromSpin() {
     if (script || project?.busy || error) setWorkspaceOpen(true);
     else return spin();
   }
-  useImperativeHandle(ref, () => ({ spin: openFromSpin, createPowerPoint }));
-  async function reopen(id) {
-    if (!begin()) return;
-    try {
-      const data = await api('/projects/' + id + '/open', {}); setState(data); requestId.current = null; await onReopen(); setStatus('Saved draft reopened. No AI or voice requests were made.');
-    } catch (reason) { setError(reason.message); } finally { end(); }
-  }
+  useImperativeHandle(ref, () => (narrativeOn
+    ? { spin: () => narrativeRef.current?.spin(), createPowerPoint: () => narrativeRef.current?.createPowerPoint() }
+    : { spin: openFromSpin, createPowerPoint }));
   function stopAudio() {
     audioStop.current?.abort();
     api(`/projects/${project.id}/audio-stop`, {}).catch(() => {});   // the server stops the line too, even behind a proxy
@@ -156,7 +171,8 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
       const failures = [];
       for (let i = 0; i < rows.length && !stopper.signal.aborted; i++) {
         const row = rows[i]; setStatus(`Generating draft audio ${i + 1} of ${rows.length}…`);
-        try { latest = await api(`/projects/${project.id}/audio/${row.lineId}`, { version: project.version }, undefined, stopper.signal); setState(latest); made++; }
+        // The voice service is shared by everyone: while this line waits its turn, the place in line is shown.
+        try { latest = await whenFree(() => api(`/projects/${project.id}/audio/${row.lineId}`, { version: project.version }, undefined, stopper.signal), { signal: stopper.signal, onWait: message => setStatus(`Draft audio ${i + 1} of ${rows.length}: ${message}`) }); setState(latest); made++; }
         catch (reason) { if (stopper.signal.aborted) break; failures.push(reason.message); if (reason.retryable === false) break; }
       }
       setState(await api('/projects/' + project.id));
@@ -172,13 +188,13 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
   }
   const close = useCallback(() => { setOpen(false); returnFocus.current?.focus(); }, []);
   useEffect(() => {
-    if (!open && !workspaceOpen && !deckOpen) return;
+    if ((!open && !workspaceOpen && !deckOpen) || recordOpen) return;   // "Record your lines" handles its own keys
     const activePanel = deckOpen ? deckPanel.current : open ? panel.current : workspacePanel.current;
     activePanel?.focus();
     const key = event => {
       if (event.key === 'Escape' && !lock.current) { if (deckOpen) setDeckOpen(false); else if (open) close(); else setWorkspaceOpen(false); }
       if (event.key === 'Tab') {
-        const nodes = [...activePanel.querySelectorAll('button:not(:disabled),textarea:not(:disabled),a[href],audio[controls]')];
+        const nodes = [...activePanel.querySelectorAll('button:not(:disabled),textarea:not(:disabled),input:not(:disabled),select:not(:disabled),a[href],audio[controls]')];
         if (!nodes.length) return;
         if (event.shiftKey && (document.activeElement === nodes[0] || document.activeElement === activePanel)) { event.preventDefault(); nodes[nodes.length - 1].focus(); }
         else if (!event.shiftKey && document.activeElement === nodes[nodes.length - 1]) { event.preventDefault(); nodes[0].focus(); }
@@ -186,7 +202,7 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
     };
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
-  }, [open, workspaceOpen, deckOpen, close]);
+  }, [open, workspaceOpen, deckOpen, recordOpen, close]);
   async function saveReview(finish) {
     if (!begin()) return;
     try {
@@ -205,41 +221,44 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
   // Students keep working while the slides are made; their steps wait for the current build step.
   const disabled = busy || (!!project?.busy && !building);
   const approved = !!script && project.reviewedVersion === project.version;
+  // Going to a version that is only a draft closes the PowerPoint window: a draft has no PowerPoint until it is approved.
+  useEffect(() => {
+    if (deckOpen && script && !approved) { setDeckOpen(false); setWorkspaceOpen(true); setStatus(`You are now using version ${project.version}. It is a draft: approve it${afterApproval}.`); }
+    // The instructor turned the PowerPoint off while its window was open.
+    else if (deckOpen && !pptxOn) { setDeckOpen(false); setWorkspaceOpen(true); setStatus('Your instructor has turned off the PowerPoint for this course.'); }
+    // Recording is only for an approved skit, and only while the course allows it.
+    if (recordOpen && (!script || !approved || !recordingOn)) { setRecordOpen(false); setRecordFromDeck(false); setWorkspaceOpen(true); if (script && !recordingOn) setStatus('Your instructor has turned off recording for this course.'); }
+  }, [deckOpen, recordOpen, script, approved, project, pptxOn, recordingOn, afterApproval]);
+  if (narrativeOn) return <section className="cycle1-workspace" aria-label="Narrative workflow">
+    <NarrativeWorkspace ref={narrativeRef} spinBlocked={spinBlocked} beforeSpin={beforeSpin} onSpinAnimation={onSpinAnimation} onBusyChange={onBusyChange} onDraftStateChange={onDraftStateChange} />
+  </section>;
   const audioPlayer = line => { const clip = state?.audio?.find(row => row.lineId === line.id); return clip?.assetId ? <audio controls preload="none" aria-label={`Draft audio for ${names[line.speakerId]}`} src={assetUrl(clip.assetId)} /> : <span className="cycle1-muted">{clip?.status === 'failed' ? 'Audio failed — retry available' : 'Current wording needs audio'}</span>; };
-  const recordingBase = process.env.REACT_APP_RECORDING_SPACE_URL || appConfig.GC_URL;
   return <section className="cycle1-workspace" aria-label="Cycle 1 skit workflow">
-    {workspaceOpen && !open && !deckOpen && <div className="cycle1-overlay"><section ref={workspacePanel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="cycle1-workspace-title" className="cycle1-review">
+    {workspaceOpen && !open && !deckOpen && !recordOpen && <div className="cycle1-overlay"><section ref={workspacePanel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="cycle1-workspace-title" className="cycle1-review">
     <div className="cycle1-bar"><h2 id="cycle1-workspace-title">Skit workspace</h2><span><button type="button" disabled={busy} onClick={() => setWorkspaceOpen(false)}>Return to worksheets</button> <button type="button" className="cycle1-x" aria-label="Close skit workspace" title="Close" disabled={busy} onClick={() => setWorkspaceOpen(false)}>✕</button></span></div>
     <ScriptFirstPanel onGate={setScriptGate} disabled={disabled} />
     <div className="cycle1-actions cycle1-workspace-actions">
       <button type="button" disabled={disabled || !!spinBlocked || !!scriptGate} title={spinBlocked || scriptGate || undefined} onClick={spin}>{script ? 'Generate new draft' : 'Generate skit'}</button>
       {script && !approved && <button type="button" className="cycle1-primary" disabled={disabled} onClick={approve}>Approve skit</button>}
-      {approved && <button type="button" className="cycle1-primary" disabled={disabled} onClick={createPowerPoint}>{state.build?.pptx ? 'Open PowerPoint' : 'Create PowerPoint'}</button>}
+      {approved && pptxOn && <button type="button" className="cycle1-primary" disabled={disabled} onClick={createPowerPoint}>{state.build?.pptx ? 'Open PowerPoint' : 'Create PowerPoint'}</button>}
+      {approved && recordingOn && <button type="button" className="cycle1-primary" disabled={disabled} onClick={() => { setError(''); setRecordOpen(true); }}>Record your lines</button>}
       {script && <button type="button" disabled={disabled} onClick={review}>{approved ? 'Review draft' : 'Edit skit'}</button>}
-      {script && <button type="button" className="cycle1-primary" disabled={disabled || engineBusy} title="Check your worksheets and your skit as it is now, with your edits"
-        onClick={() => { setView('check'); setEngineRuns(n => n + 1); }}>{engineBusy ? 'Engine 2 is running…' : 'Run Engine 2'}</button>}
       {(!script || approved) && <button type="button" disabled={disabled} onClick={clearDrafts}>Clear this skit</button>}
     </div>
     <p role="status">{project?.busy ? 'A saved draft operation is running. Checking its status…' : status}</p>
     {error && <p role="alert" className="cycle1-error">{error}</p>}
-    {script && <div className="cycle1-views" role="group" aria-label="What to show">
+    {script && reportOn && <div className="cycle1-views" role="group" aria-label="What to show">
       <button type="button" aria-pressed={view === 'skit'} className={view === 'skit' ? 'cycle1-view-on' : ''} onClick={() => setView('skit')}>Original skit</button>
-      <button type="button" aria-pressed={view === 'check'} className={view === 'check' ? 'cycle1-view-on' : ''} onClick={() => setView('check')}>Engine 2 result</button>
+      <button type="button" aria-pressed={view === 'check'} className={view === 'check' ? 'cycle1-view-on' : ''} onClick={() => setView('check')}>Engine 2 result{engineBusy ? ' (checking…)' : ''}</button>
     </div>}
-    {script && <div hidden={view !== 'check'}><ReviewPanel compact beforeCheck={beforeSpin} autoCheckKey={null} runKey={engineRuns} onBusy={setEngineBusy} disabled={disabled} /></div>}
-    <div hidden={!!script && view === 'check'}>
-    {(!script || approved) && <details open={!script}><summary>Saved skit for this worksheet draft</summary><p className="cycle1-muted">Opening the skit restores the worksheet answers used to generate it.</p>
-      <button type="button" disabled={disabled} onClick={() => list().catch(reason => setError(reason.message))}>Refresh saved drafts</button>
-      {!projects.length && <p>No skit saved for this worksheet draft yet.</p>}
-      <ul>{projects.map(row => <li key={row.id}><button type="button" disabled={disabled} onClick={() => reopen(row.id)}>{row.title} · v{row.version}</button></li>)}</ul>
-    </details>}
-    {script && !approved && <p className="cycle1-muted cycle1-approve-note">Read your skit below. Edit it if you want to change anything, then approve it to make the PowerPoint.</p>}
+    {script && reportOn && <div hidden={view !== 'check'}><ReviewPanel compact loadSkitLog={project ? () => api(`/projects/${project.id}/log`) : undefined} beforeCheck={beforeSpin} autoCheckKey={null} runKey={engineRuns} ranKeyRef={reportRan} onBusy={setEngineBusy} disabled={disabled} /></div>}
+    <div hidden={!!script && shownView === 'check'}>
+    {script && !approved && <p className="cycle1-muted cycle1-approve-note">Read your skit below. Edit it if you want to change anything, then approve it{afterApproval}.</p>}
     {script && <details open className="cycle1-draft"><summary>{script.title} · version {project.version}{project.reviewedVersion === project.version ? ' · Reviewed' : ' · Draft'}</summary>
       {approved && <div className="cycle1-actions">
         {audioRunning
           ? <button type="button" onClick={stopAudio}>Stop generating audio</button>
           : <button type="button" disabled={disabled} onClick={() => audio()}>Generate draft audio</button>}
-        <a href={`${recordingBase}${recordingBase.includes('?') ? '&' : '?'}cycleProject=${project.id}&draft=${getRecordingContext()}`} target="_blank" rel="noopener noreferrer">Open in Recording Space</a>
       </div>}
       {approved && !state.tts?.configured && <p className="cycle1-muted">The speech service is not configured yet. Your script and PowerPoint can still be saved and reviewed.</p>}
       {script.scenes.map(scene => <section key={scene.id} className="cycle1-scene"><h3>{scene.order}. {scene.title}</h3><p>{scene.setting}</p>
@@ -248,11 +267,16 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
       </section>)}
     </details>}
     </div>
+    {script && <VersionList project={project} api={api} assetUrl={assetUrl} onState={data => { setState(data); setStatus(''); }} disabled={disabled} />}
     </section></div>}
-    {deckOpen && script && <div className="cycle1-overlay"><section ref={deckPanel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="cycle1-deck-title" className="cycle1-review">
+    {recordOpen && script && approved && <RecordLines project={project} script={script} build={state.build} audio={state.audio} api={api} assetUrl={assetUrl}
+      onClose={() => { setRecordOpen(false); setRecordings(n => n + 1); if (recordFromDeck) setRecordFromDeck(false); else setWorkspaceOpen(true); }} />}
+    {deckOpen && script && !recordOpen && <div className="cycle1-overlay"><section ref={deckPanel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="cycle1-deck-title" className="cycle1-review deck-dialog">
       <div className="cycle1-bar"><h2 id="cycle1-deck-title">PowerPoint · {script.title} · v{project.version}</h2><span><button type="button" className="cycle1-x" aria-label="Close PowerPoint" title="Close" onClick={() => setDeckOpen(false)}>✕</button></span></div>
       {error && <p role="alert" className="cycle1-error">{error}</p>}
-      <SkitPlayer key={`${project.id}:${project.version}`} build={state.build} assetUrl={assetUrl} building={building} failed={buildFailed} onContinue={retry => runBuild(state, retry)} />
+      {queueNote && <p role="status" className="cycle1-muted">{queueNote}</p>}
+      <DeckEditor key={project.id} state={state} api={api} assetUrl={assetUrl} onState={setState} building={building} failed={buildFailed} onContinue={retry => runBuild(state, retry)}
+        onRecord={recordingOn ? () => { setError(''); setRecordFromDeck(true); setRecordOpen(true); } : undefined} recordKey={recordings} />
     </section></div>}
     {open && <div className="cycle1-overlay"><section ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="cycle1-review-title" className="cycle1-review">
       <div className="cycle1-bar"><h2 id="cycle1-review-title">Review draft · v{project.version}</h2><button type="button" disabled={busy} onClick={close}>Close review</button></div>
@@ -267,7 +291,7 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
       <div className="cycle1-actions"><button type="button" disabled={busy} onClick={() => saveReview(false)}>Save revisions</button><button type="button" disabled={busy} onClick={() => saveReview(true)}>Finish review</button><button type="button" disabled={busy} onClick={viewHistory}>Version history</button></div>
       {showHistory && history.map(item => <details key={item.version}><summary>Version {item.version} · editor {item.editorId} · {new Date(item.editedAt).toLocaleString()}</summary>{allLines(item.script).map(line => <div key={line.id}><p>{line.text}{line.comment && <em> — {line.comment}</em>}</p>{item.audio?.find(clip => clip.lineId === line.id)?.assetId && <audio controls preload="none" aria-label={`Version ${item.version} audio`} src={assetUrl(item.audio.find(clip => clip.lineId === line.id).assetId)} />}</div>)}</details>)}
       </div>
-      <aside className="cycle1-review-findings" aria-label="Next step"><p className="cycle1-muted">When you have finished editing: choose <strong>Save revisions</strong>, close this window and press <strong>Run Engine 2</strong>. Engine 2 then checks your worksheets against your edited skit, exactly as you saved it here.</p></aside></div>
+      <aside className="cycle1-review-findings" aria-label="Next step"><p className="cycle1-muted">When you have finished editing: choose <strong>Save revisions</strong>, close this window, open <strong>Engine 2 result</strong> and press <strong>Check again</strong>. Engine 2 then checks your worksheets against your edited skit, exactly as you saved it here.</p></aside></div>
     </section></div>}
   </section>;
 });

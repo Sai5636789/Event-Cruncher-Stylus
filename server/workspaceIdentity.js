@@ -7,6 +7,16 @@ const DEV_USERNAME = /^[a-zA-Z0-9._@-]{1,64}$/;
 const LOCAL_ORIGINS = ['3000', '3001', '3003'].flatMap(port => [`http://localhost:${port}`, `http://127.0.0.1:${port}`]);
 
 const sha256 = value => createHash('sha256').update(value).digest('hex');
+// The dev sign-in secret, kept in <storage>/.dev-session-secret (made on first use, readable by the server only).
+function keptDevSecret(env) {
+    const fs = require('node:fs'), path = require('node:path');
+    const file = path.join(env.ECS_CYCLE1_STORAGE || path.join(__dirname, 'data/cycle1'), '.dev-session-secret');
+    try { const kept = fs.readFileSync(file, 'utf8').trim(); if (/^[a-f0-9]{64}$/.test(kept)) return kept; } catch { /* not made yet */ }
+    const made = randomBytes(32).toString('hex');
+    try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, made, { mode: 0o600 }); }
+    catch (error) { console.error('Dev sign-in secret not kept:', error.code || error.name); }
+    return made;
+}
 const sign = (secret, payload) => createHmac('sha256', secret).update(payload).digest('base64url');
 
 // Every request belongs to a verified identity. There is no anonymous access.
@@ -39,8 +49,9 @@ function createWorkspaceIdentity(db, env = process.env) {
     if (!/^\/(?!\/)[a-zA-Z0-9/._-]+$/.test(logoutPath) || logoutPath.split('/').includes('..')) {
         throw new Error('ECS_SHIB_LOGOUT_PATH must be a local Shibboleth logout handler path.');
     }
-    // Dev sessions end when the server restarts unless a secret is configured.
-    const devSecret = env.ECS_DEV_SESSION_SECRET || randomBytes(32).toString('hex');
+    // Dev sign-ins survive a restart: without ECS_DEV_SESSION_SECRET the secret is kept in a file in the server's storage
+    // (local development only; Shibboleth sign-ins come from the university's proxy and are not affected).
+    const devSecret = env.ECS_DEV_SESSION_SECRET || (mode === 'dev' ? keptDevSecret(env) : randomBytes(32).toString('hex'));
 
     let ready;
     const ensure = () => ready || (ready = (async () => {
@@ -89,7 +100,7 @@ function createWorkspaceIdentity(db, env = process.env) {
         try {
             const { u, s, exp } = JSON.parse(Buffer.from(payload, 'base64url').toString());
             if (typeof u !== 'string' || !DEV_USERNAME.test(u) || typeof s !== 'string' || !/^[a-f0-9]{32}$/.test(s) || !(exp > Date.now())) return null;
-            return { subject: u, sessionId: s, loginMs: null };
+            return { subject: u, sessionId: s, loginMs: null, expiresMs: exp };
         } catch { return null; }
     }
     const loginRequired = (res, message) => res.status(401).json({ error: message, code: 'WORKSPACE_LOGIN_REQUIRED', authMode: mode });
@@ -104,6 +115,7 @@ function createWorkspaceIdentity(db, env = process.env) {
         req.workspaceSubject = sha256(JSON.stringify([issuer, who.subject]));
         req.workspaceSession = sha256(JSON.stringify([issuer, who.subject, who.sessionId]));
         req.workspaceLoginMs = who.loginMs;
+        req.workspaceExpiresMs = who.expiresMs || null;   // when this login ends, if known (local sign-in only)
         req.workspaceLogin = who.subject;            // shown to administrators only, e.g. on a course change request
         return ensure().then(() => ended(req)).then(reason => {
             if (reason === 'session') return res.status(401).json({ error: 'This login session has ended. Sign in again.', code: 'WORKSPACE_LOGGED_OUT', authMode: mode });

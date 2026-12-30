@@ -2,6 +2,7 @@ import Cycle1Workspace from '../cycle1/Cycle1Workspace';
 import { getRecordingContext } from '../project/recordingTab';
 import { workspaceFetch as fetch, workspaceUrl, getWorkspaceIdentity } from '../project/workspaceFetch';
 import SavedScript from '../speechActs/SavedScript';
+import ScriptFirstPanel from '../cycle1/ScriptFirstPanel';
 import WorksheetEditor from '../project/WorksheetEditor';
 import WorksheetGuidance from '../project/WorksheetGuidance';
 import { requestedFace, faceSearch } from './faceUrl';
@@ -431,10 +432,6 @@ const Cosmos = () => {
   }, [selectedFaceIndex, navigate]);
   const cycle1Ref = useRef(null);
   const pendingAnswersRef = useRef({});
-  const [requiredFaces, setRequiredFaces] = useState([]);
-  useEffect(() => {
-    fetch('/api/workspace/guidance').then(r => r.ok ? r.json() : null).then(d => { if (d && Array.isArray(d.requiredFaces)) setRequiredFaces(d.requiredFaces); }).catch(() => {});
-  }, []);
   const [cycle1Busy, setCycle1Busy] = useState(false);
   const [cycle1Draft, setCycle1Draft] = useState({ hasDraft: false, approved: false, running: false });
   const [faceTexts, setFaceTexts] = useState({});
@@ -668,16 +665,18 @@ const Cosmos = () => {
 
   // i18n label keys
   const faceKeys = ["who", "what", "when", "where", "why", "how"];
-  // Spin guard: every required worksheet (or at least one, if none are set) must have text.
+  // Spin guard (the server checks the same): every face needs at least 5 words or an attached file.
   const filledFace = (face) => {
     const i = faceKeys.indexOf(face);
     const text = i === selectedFaceIndex ? inputText : (pendingAnswersRef.current[face] ?? faceTexts[i]);
+    if (faceFiles[i]?.saved?.length || tempFaceFiles[i]?.pending?.length) return true;
     return (text || '').trim().split(/\s+/).filter(Boolean).length >= 5;
   };
-  const needFaces = requiredFaces.length ? requiredFaces : faceKeys;
-  const missingFaces = needFaces.filter(face => !filledFace(face));
+  const missingFaces = faceKeys.filter(face => !filledFace(face));
   const spinReady = cycle1Draft.hasDraft || missingFaces.length === 0;
-  const spinBlockedReason = `Write at least 5 words in each required worksheet first: ${missingFaces.map(f => t(`cube_faces.${f}`)).join(', ')}`;
+  const spinBlockedReason = `Still empty: ${missingFaces.map(f => t(`cube_faces.${f}`) + '?').join(', ')}. Write at least 5 words or attach a file in every face before the Spin.`;
+  // After the first Spin (the draft has a skit or a narrative) the faces and Speech Acts are read-only; the server refuses changes too.
+  const facesLocked = !!cycle1Draft.hasDraft;
   const FACES = faceKeys.map((key, i) => ({
     key,
     label: t(`cube_faces.${key}`).toUpperCase() + "?",
@@ -1260,6 +1259,7 @@ const Cosmos = () => {
 
   // ─── STANDARD HANDLERS (matching CubicLevel) ─────────────────────────────────
   const saveCycle1Preparation = async () => {
+    if (facesLocked) return;   // nothing on the faces can change after the first Spin
     const pending = { ...pendingAnswersRef.current };
     if (selectedFaceIndex !== null) pending[faceKeys[selectedFaceIndex]] = inputText;
     for (const [face, text] of Object.entries(pending)) {
@@ -1524,6 +1524,7 @@ const Cosmos = () => {
   };
 
   const handleKeyDown = (event) => {
+    if (facesLocked) return;
     const textarea = event.target;
     if (event.key === "Enter") {
       event.preventDefault();
@@ -2119,7 +2120,7 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
         </div>
       </header>
       <Cycle1Workspace ref={cycle1Ref} spinBlocked={spinReady ? '' : spinBlockedReason} beforeSpin={saveCycle1Preparation} onSpinAnimation={restartCycle1Animation}
-        onBusyChange={setCycle1Busy} onDraftStateChange={setCycle1Draft} onReopen={async () => { pendingAnswersRef.current = {}; setTempFaceFiles({}); setSelectedFaceIndex(null); setInputText(''); await fetchSavedData(userId); }} />
+        onBusyChange={setCycle1Busy} onDraftStateChange={setCycle1Draft} />
 
       {/* Three.js canvas container */}
       <div
@@ -2183,16 +2184,20 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
           </div>
           <WorksheetGuidance face={faceKeys[selectedFaceIndex]} />
           {faceKeys[selectedFaceIndex] === 'what' && <SavedScript />}
+          {faceKeys[selectedFaceIndex] === 'what' && <ScriptFirstPanel place="face" disabled={cycle1Busy} beforeGenerate={saveCycle1Preparation} key={facesLocked ? 'locked' : 'open'} />}
 
+          {facesLocked && <p className="ecs-faces-locked" role="note">Your faces are locked after the first Spin. Make your changes in your draft (or clear it to start over).</p>}
           <div className="text-area-container">
-            <button className="textarea-bullet-btn" onClick={() => formatText("bullet")}>•</button>
-            <button className="textarea-numbered-btn" onClick={() => formatText("numbered")}>123</button>
+            {!facesLocked && <button className="textarea-bullet-btn" onClick={() => formatText("bullet")}>•</button>}
+            {!facesLocked && <button className="textarea-numbered-btn" onClick={() => formatText("numbered")}>123</button>}
             <WorksheetEditor
               face={faceKeys[selectedFaceIndex]}
               id="tet-text-area"
               value={inputText}
               disabled={cycle1Busy}
+              readOnly={facesLocked}
               onChange={(e) => {
+                if (facesLocked) return;
                 const text = e.target.value;
                 setInputText(text);
                 pendingAnswersRef.current[faceKeys[selectedFaceIndex]] = text;
@@ -2206,7 +2211,7 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
             <div className="file-list">
               {faceFiles[selectedFaceIndex]?.saved.map((file, index) => (
                 <div key={`saved-${index}`} className="file-item">
-                  <button className="delete-file-button" onClick={() => handleDeleteFile(selectedFaceIndex, index, "saved")}>X</button>
+                  {!facesLocked && <button className="delete-file-button" onClick={() => handleDeleteFile(selectedFaceIndex, index, "saved")}>X</button>}
                   <span>{file.name}</span>
                 </div>
               ))}
@@ -2219,13 +2224,13 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
             </div>
           </div>
 
-          <div className="button-container" ref={buttonRowRef}>
+          {!facesLocked && <div className="button-container" ref={buttonRowRef}>
             <label className="upload-button">
               <input type="file" onChange={handleFileUpload} style={{ display: "none" }} multiple />
               {t("insert_files_button")}
             </label>
             <button onClick={handleSave} className="save-button" disabled={!userId}>{t("save_button")}</button>
-          </div>
+          </div>}
         </div>
       )}
 
@@ -2971,8 +2976,10 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
         className="tet-ai-button tet-ai-button--icon"
         onClick={() => cycle1Ref.current?.spin()}
         disabled={cycle1Busy || cycle1Draft.running || !spinReady}
-        aria-label="Spin — skit workspace"
-        title={!spinReady ? spinBlockedReason : cycle1Draft.hasDraft ? "Spin — open your saved skit, audio and review" : "Spin — save worksheets and generate a German skit"}
+        aria-label={cycle1Draft.narrative ? "Spin — narrative workspace" : "Spin — skit workspace"}
+        title={!spinReady ? spinBlockedReason : cycle1Draft.narrative
+          ? (cycle1Draft.hasDraft ? "Spin — open your saved narrative and its Word and PDF files" : "Spin — save worksheets and write a German narrative with pictures")
+          : cycle1Draft.hasDraft ? "Spin — open your saved skit, audio and review" : "Spin — save worksheets and generate a German skit"}
       >
         {cycle1Busy || cycle1Draft.running ? (
           <span style={{ fontSize: '0.85rem', fontWeight: 700 }}>...</span>
@@ -2996,7 +3003,7 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
       </button>
 
       {/* The PowerPoint button appears once the skit is approved in the skit workspace. The MP4 comes back later. */}
-      {cycle1Draft.approved && <button type="button" className="ecs-pptx-tool" aria-label="Create PowerPoint" title="Create the PowerPoint of the approved skit" disabled={cycle1Busy || cycle1Draft.running} onClick={() => cycle1Ref.current?.createPowerPoint()}>
+      {cycle1Draft.approved && cycle1Draft.pptx !== false && <button type="button" className="ecs-pptx-tool" aria-label="Create PowerPoint" title="Create the PowerPoint of the approved skit" disabled={cycle1Busy || cycle1Draft.running} onClick={() => cycle1Ref.current?.createPowerPoint()}>
         <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M7 2h8l5 5v15H7z"/><path d="M15 2v6h5"/><rect x="2" y="8" width="11" height="11" rx="2" fill="white"/><path d="M6 16v-5h2a1.5 1.5 0 0 1 0 3H6"/></svg>
         <span className="ecs-tool-caption">PPTX</span>
       </button>}
@@ -3065,7 +3072,7 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
       )}
 
       {/* Clear Button — only shown when a face is selected and button row is visible */}
-      {selectedFaceIndex !== null && <button ref={trashRef} className="tet-clear-button" onClick={() => setShowClearConfirm(true)} title={t("clear_tooltip")}>
+      {selectedFaceIndex !== null && !facesLocked && <button ref={trashRef} className="tet-clear-button" onClick={() => setShowClearConfirm(true)} title={t("clear_tooltip")}>
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <polyline points="3 6 5 6 21 6" />
           <path d="M19 6l-1 14H6L5 6" />

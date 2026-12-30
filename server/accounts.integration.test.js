@@ -163,7 +163,7 @@ it('a request must name one of the account\'s drafts', async () => {
     assert.equal((await b.tab(userId, 'not-a-uuid').read()).status, 400);
 });
 
-it('deleting a draft ends access to it but keeps the data', async () => {
+it('deleting a draft ends access to it and removes its data', async () => {
     const b = new Browser(); const { userId } = await b.signIn('deleter');
     const d = await b.newDraft(userId, 'Oops'); const tab = b.tab(userId, d.id);
     await tab.save('why', 'important');
@@ -171,7 +171,9 @@ it('deleting a draft ends access to it but keeps the data', async () => {
     assert.equal((await tab.read()).status, 404);
     assert.equal((await b.call('/api/drafts', { headers: { 'X-ECS-Workspace-User': String(userId) } })).json.drafts.length, 0);
     const [rows] = await db.query('SELECT answer FROM worksheet_tab_answers WHERE workspace_id = ? AND context_id = ?', [userId, d.id]);
-    assert.equal(rows[0].answer, 'important', 'content is retained for an administrator to restore');
+    assert.equal(rows.length, 0, 'the saved answers are gone');
+    const [draft] = await db.query('SELECT 1 FROM workspace_drafts WHERE workspace_id = ? AND id = ?', [userId, d.id]);
+    assert.equal(draft.length, 0, 'and the draft itself');
 });
 
 it('logout ends the session in every tab and the old cookie never works again', async () => {

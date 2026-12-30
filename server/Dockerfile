@@ -12,4 +12,5 @@ COPY . .
 
 EXPOSE 4000
 
-CMD ["npm", "start"]
+# node itself, not npm: the stop signal (SIGTERM) must reach the server so it can finish running work first.
+CMD ["node", "server.js"]

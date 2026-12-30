@@ -1,6 +1,6 @@
 const { randomUUID } = require('node:crypto');
 const { recordingContext } = require('./recordingContext');
-const { SPIN_DEFAULTS, RULES, normalizeSpinSettings, normalizeRequirements, emptyRequirements, scoringOf } = require('./ecsRule/settings');
+const { DISPLAY_ONLY, SPIN_DEFAULTS, RULES, SIMULATION_TYPES, TYPE_IDS, typeOf, normalizeSpinSettings, normalizeRequirements, emptyRequirements, scoringOf } = require('./ecsRule/settings');
 
 const MAX_ASSIGNMENTS = 50;
 const ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -68,7 +68,7 @@ function installAssignments(app, db, { adminGuard, authenticate, loadCorpusMap =
         if (!snaps.length) return live;
         const snap = snaps[0], corpus = parse(snap.corpus);
         return { ...live, rule: snap.rule, version, locked: true, requirements: normalizeRequirements(parse(snap.requirements)) || emptyRequirements(),
-            settings: { ...SPIN_DEFAULTS, ...parse(snap.settings), showMeter: live.settings.showMeter, speed: live.settings.speed }, corpus: corpus?.answers || {} };
+            settings: { ...SPIN_DEFAULTS, ...parse(snap.settings), ...Object.fromEntries(DISPLAY_ONLY.map(key => [key, live.settings[key]])) }, corpus: corpus?.answers || {} };
     }
 
     // Called when this draft's work is scored for real. Locks the assignment's current version (saving its snapshot) and pins the draft to it.
@@ -126,6 +126,20 @@ function installAssignments(app, db, { adminGuard, authenticate, loadCorpusMap =
         if (!result.affectedRows) return res.status(409).json({ error: 'Someone else just changed this assignment. Reload and try again.' });
         const [rows] = await db.execute('SELECT * FROM ecs_assignments WHERE id = ?', [req.params.id]);
         res.json({ assignment: present(rows[0]), newVersion });
+    }));
+    // The simulation type, chosen at the top of Under the Hood and saved at once. Like the student outputs it is display only:
+    // it never locks the assignment or starts a new version, and students see it straight away. Types not ready yet are refused.
+    app.put('/api/admin/assignments/:id/type', adminGuard, route(async (req, res) => {
+        if (!ID.test(req.params.id)) return res.status(404).json({ error: 'Assignment not found.' });
+        const type = req.body?.simulationType;
+        if (!TYPE_IDS.includes(type)) return res.status(400).json({ error: SIMULATION_TYPES.some(item => item.id === type) ? 'This simulation type is under construction.' : 'Choose a simulation type from the list.' });
+        const [current] = await db.execute('SELECT * FROM ecs_assignments WHERE id = ? AND archived = 0', [req.params.id]);
+        if (!current.length) return res.status(404).json({ error: 'Assignment not found.' });
+        const settings = { ...present(current[0]).settings, simulationType: type };
+        const [result] = await db.execute('UPDATE ecs_assignments SET settings = ? WHERE id = ? AND version = ? AND archived = 0', [JSON.stringify(settings), req.params.id, current[0].version || 1]);
+        if (!result.affectedRows) return res.status(409).json({ error: 'Someone else just changed this assignment. Reload and try again.' });
+        const [rows] = await db.execute('SELECT * FROM ecs_assignments WHERE id = ?', [req.params.id]);
+        res.json({ assignment: present(rows[0]) });
     }));
     // Start a new version without changing anything else, so new drafts pick up a corpus map edited after the lock.
     app.post('/api/admin/assignments/:id/new-version', adminGuard, route(async (req, res) => {
@@ -220,7 +234,8 @@ function installAssignments(app, db, { adminGuard, authenticate, loadCorpusMap =
     // Once a student has a course, only that course is listed.
     app.get('/api/assignments', authenticate, route(async (req, res) => {
         const course = await studentCourse(req.workspaceUser);
-        const [rows] = await db.execute('SELECT id, name, `rule` FROM ecs_assignments WHERE archived = 0 ORDER BY name, created_at');
+        const [all] = await db.execute('SELECT id, name, `rule`, settings FROM ecs_assignments WHERE archived = 0 ORDER BY name, created_at');
+        const rows = all.map(row => ({ id: row.id, name: row.name, rule: row.rule, type: typeOf(parse(row.settings)) }));
         res.json({ assignments: course ? rows.filter(row => row.id === course) : rows, course,
             otherCourses: course ? rows.filter(row => row.id !== course).map(row => ({ id: row.id, name: row.name })) : [] });
     }));

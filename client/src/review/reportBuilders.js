@@ -1,3 +1,4 @@
+import { describeEntry } from '../cycle1/changeLog';
 // The review log as a standalone report file (HTML, so it opens anywhere and prints to PDF). Everything written by students or by the AI is escaped.
 export const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 const safeLink = url => /^https?:\/\/[^\s<>"]+$/i.test(url || '') ? url : null;
@@ -20,14 +21,25 @@ table{border-collapse:collapse}td,th{border:1px solid #cfc7b6;padding:.2rem .5re
 const attachments = problems => problems?.length ? `<h2>Links and images</h2><ul>${problems.map(p => `<li><span class="tag">${escapeHtml(p.kind)}</span> ${escapeHtml(FACE_LABEL[p.face])}: ${escapeHtml(p.subject)}. ${escapeHtml(p.problem)}</li>`).join('')}</ul>` : '';
 
 // Rule OFF: the worksheet check with the student's own decisions on Engine 2's findings.
-export function worksheetReport(result, problems, when) {
+// The skit's running log (who changed what in the skit and its PowerPoint), newest first, for the Step 3 report.
+// A narrative's log (simulation type 1) has the same shape and says kind: 'narrative'.
+export function skitLogSection(log) {
+  if (!log?.entries?.length) return '';
+  const noun = log.kind === 'narrative' ? 'narrative' : 'skit';
+  const byWho = new Map();
+  for (const entry of log.entries) byWho.set(entry.editorId, (byWho.get(entry.editorId) || 0) + 1);
+  return `<h2>${noun === 'narrative' ? 'Narrative' : 'Skit'} changes</h2><p>${[...byWho].map(([id, n]) => `Workspace ${escapeHtml(id)}: ${n} change${n === 1 ? '' : 's'}`).join(' · ')}</p>
+<table><tr><th>When</th><th>Who</th><th>Version</th><th>What</th></tr>${log.entries.map(e => `<tr><td>${escapeHtml(new Date(e.at).toISOString().slice(0, 16).replace('T', ' '))}</td><td>Workspace ${escapeHtml(e.editorId)}</td><td>v${escapeHtml(e.version)}</td><td>${escapeHtml(describeEntry(e, noun))}${e.note ? `<br><span class="note">Reason: ${escapeHtml(e.note)}</span>` : ''}</td></tr>`).join('')}</table>`;
+}
+export function skitLogReport(log, when) { return htmlDocument('Skit change log', skitLogSection(log) || '<p>No changes yet.</p>', when); }
+export function worksheetReport(result, problems, when, skitLog) {
   const c = result.counts;
   const faces = Object.keys(FACE_LABEL).map(face => [face, result.items.filter(i => i.face === face)]).filter(([, rows]) => rows.length);
   const body = `<p>Assignment: <strong>${escapeHtml(result.assignment.name)}</strong></p>
 <p>${c.done} done · ${c.partial} partly · ${c.missing} missing · ${c.wrong} wrong. Links ${Number(c.links).toFixed(1)}, mass ${Number(c.mass).toFixed(1)}, knocks ${c.knocks}.</p>
-${faces.map(([face, rows]) => `<h2>${FACE_LABEL[face]}</h2><ul>${rows.map(r => `<li><span class="tag ${escapeHtml(r.verdict)}">${escapeHtml(VERDICT[r.verdict])}</span> <strong>${escapeHtml(r.text)}</strong><br>${escapeHtml(r.finding)} <span class="note">(${escapeHtml(EFFECT[r.effect])})</span>${
+${faces.map(([face, rows]) => `<h2>${FACE_LABEL[face]}</h2><ul>${rows.map(r => `<li><span class="tag ${escapeHtml(r.verdict)}">${escapeHtml(VERDICT[r.verdict])}</span> <strong>${escapeHtml(r.text)}</strong><br>${escapeHtml(r.finding ?? (['missing', 'wrong', 'partial'].includes(r.verdict) ? 'Look at this point again.' : ''))} <span class="note">(${escapeHtml(EFFECT[r.effect])})</span>${
     r.overridden ? `<br><span class="note">Your decision: ${escapeHtml(VERDICT[r.verdict])} (Engine 2 said ${escapeHtml(VERDICT[r.engineVerdict])}).${r.note ? ' Reason: ' + escapeHtml(r.note) : ''}</span>` : ''}</li>`).join('')}</ul>`).join('')}
-${attachments(problems)}`;
+${attachments(problems)}${skitLogSection(skitLog)}`;
   return htmlDocument('Worksheet check report', body, when);
 }
 

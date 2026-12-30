@@ -54,6 +54,8 @@ services:
     image: "${ECS_SERVER_IMAGE:-ghcr.io/humanities-ai/ecs-server:latest}"
     container_name: ecs-server
     restart: unless-stopped
+    # Time to finish running requests on stop (server/gracefulShutdown.js waits up to 2 minutes).
+    stop_grace_period: 130s
     depends_on:
       mysql:
         condition: service_healthy
@@ -176,7 +178,12 @@ services:
     restart: unless-stopped
     environment:
       WATCHTOWER_LABEL_ENABLE: "true"
-      WATCHTOWER_POLL_INTERVAL: "${WATCHTOWER_POLL_INTERVAL:-300}"
+      # New images are installed at night, not within minutes of being published, so a restart never lands in a class.
+      # Six-field cron in UTC: 07:00 UTC is 2 or 3 a.m. in Gainesville. (Set WATCHTOWER_SCHEDULE to change it; Watchtower
+      # does not accept a poll interval next to a schedule.)
+      WATCHTOWER_SCHEDULE: "${WATCHTOWER_SCHEDULE:-0 0 7 * * *}"
+      # How long Watchtower lets a container finish before it is stopped (the server needs up to 2 minutes).
+      WATCHTOWER_TIMEOUT: "130s"
       WATCHTOWER_CLEANUP: "true"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock

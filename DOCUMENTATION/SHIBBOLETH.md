@@ -83,9 +83,12 @@ plain TCP with the default `caching_sha2_password`, which is another reason to u
 
 **Do not redirect API calls to the login page.** Pages may require a session (and redirect to the university
 login), but `/api/` should use a *lazy* session: pass the headers when a session exists, pass none when it does
-not. ECS then answers `401 WORKSPACE_LOGIN_REQUIRED`, and ECS and the Recording Space show "Your login has
-expired" with a **Sign in again** button that opens the login in a new tab. Nothing on the page is lost:
-recordings that are not saved yet are kept in the browser (IndexedDB) and are saved automatically afterwards.
+not. ECS then answers `401 WORKSPACE_LOGIN_REQUIRED`. An open ECS page checks its login every 15 seconds (and,
+for the local sign-in, exactly when it ends, from `expiresMs`), so it notices with no click. It then reloads itself, which goes through
+the university login (or the local Sign in form) and comes back to the same page and draft. That happens at most
+once a minute per tab; if the sign-in does not take, the page instead shows "Your login has expired" with a
+**Sign in again** button that opens the login in a new tab. The Recording Space keeps that banner, so nothing is
+lost there: recordings that are not saved yet are kept in the browser (IndexedDB) and are saved automatically afterwards.
 (If the proxy does redirect API calls, the apps still notice, because ECS itself never redirects an API call,
 but a lazy `/api/` is cleaner.) An Apache `mod_shib` sketch, to adapt to the real proxy:
 
@@ -222,20 +225,66 @@ local development only; production instructor roles are a separate task).
 MySQL `request_rate_buckets` enforces shared, atomic fixed-window budgets across
 replicas and restarts, with no permissive fallback if the database is unavailable:
 
-| Resource | Per workspace | All users combined |
-| --- | --- | --- |
-| Student AI | 10/minute, 100/day | 30/minute, 1,000/day |
-| Local instructor generation | 4/minute, 30/day | Shares the AI global budget |
-| Uploads | 20/minute, 500/day | 60/minute, 5,000/day |
+Limits are sized for a class of about 100 students working at the same time. There are four kinds of work, each with
+its own budget and its own waiting line:
 
-Daily windows use UTC. Limits are defined in `server/requestProtection.js` and
-must be reviewed against the university's expected class size/provider budget.
-Each server process admits two AI requests and two upload requests concurrently,
-with at most one of each per workspace. Rejected work returns HTTP 429 with
-`Retry-After`. Provider requests have finite timeouts, output-token caps, no SDK
-automatic retries, and cancellation when the client disconnects. Instructor
-criteria generation retains its bounded format/category repair attempts. The
-app's request quotas do not replace a provider-side spending/token budget.
+| Kind | What | Worked on at once | Per workspace | Per course | All users combined |
+| --- | --- | --- | --- | --- | --- |
+| AI | Spin (Engine 1), Engine 2 and the other AI calls | 8 (one per workspace) | 10/minute, 100/day | 120/minute, 3,000/day | 300/minute, 20,000/day |
+| Recorded takes | *Record your lines* and the Recording Space uploads | 16 | 40/minute, 2,000/day | — | 3,000/minute, 200,000/day |
+| Media steps | PowerPoint build steps, the MP4 steps, exports | 6 | 120/minute, 10,000/day | — | 6,000/minute, 500,000/day |
+| Uploads | Worksheet attachments, corpus files | 8 | 20/minute, 500/day | — | 600/minute, 20,000/day |
+| Local instructor generation | | | 4/minute, 30/day | — | Shares the AI budget |
+
+**Waiting instead of refusing.** When every slot of a kind is taken, a request waits in line (first come, first served,
+see `server/fairQueue.js`) for up to 20 seconds, then answers `429` with `code: "SERVICE_BUSY"`, its place
+(`position`, "You are number 12 in line…") and `Retry-After`. Its place is kept for 45 seconds, so when the browser asks
+again (it does so by itself: `client/src/project/whenFree.js`) it keeps its place instead of going to the end; a place
+nobody comes back for is dropped. A shared limit for the current minute (the course's or everyone's) is answered the same
+way. A person's own limits, and daily limits, are real refusals.
+
+**The voice service** (Chatterbox) makes one line at a time. All requests for speech on this server — the skits' draft
+voices and the Recording Space's reference voice — wait in one shared line in front of it (`server/voiceQueue.js`), and
+only `ECS_TTS_CONCURRENCY` (default 1) are sent at once; raise it when the service runs more workers (for example on a
+GPU). The 4-minute limit per line counts only the time the service works on it, and a line that is stopped or closed while
+waiting is never sent. A draft-voice request waits up to 20 seconds, then answers with its place (`queue: "voice"`), and
+the browser asks again; the MP4 makes the slides that need no new voice while its voices wait.
+
+Every value can be changed with `ECS_LIMIT_<NAME>`, for example `ECS_LIMIT_AI_COURSE_DAY=5000`,
+`ECS_LIMIT_TAKE_CONCURRENT=24` or `ECS_LIMIT_WAIT_MS=15000` (names as in `DEFAULT_LIMITS` in
+`server/requestProtection.js`, written in capitals with underscores); `ECS_AI_CONCURRENCY` and `ECS_UPLOAD_CONCURRENCY`
+still work. Daily windows use UTC. The AI budgets must be reviewed against the provider budget. Provider requests have
+finite timeouts, output-token caps, no SDK automatic retries, and cancellation when the client disconnects. Instructor
+criteria generation retains its bounded format/category repair attempts. The app's request quotas do not replace a
+provider-side spending/token budget.
+
+**Restarts.** On `SIGTERM` (Docker stop, or Watchtower installing a new image) the server stops taking new work, lets
+every request already running finish for up to `ECS_SHUTDOWN_GRACE_MS` (default 2 minutes), then closes the database and
+exits (`server/gracefulShutdown.js`). Requests that still arrive are answered "the server is restarting" (`429`,
+`SERVICE_BUSY`), and while it is down the browser treats a lost connection or a gateway `502`/`503`/`504` as a wait too,
+so Spin, slides, videos, draft voices and recordings carry on by themselves once it is back. The image runs `node` itself
+(not `npm`) so the signal reaches the server; compose sets `stop_grace_period: 130s`, and Watchtower `WATCHTOWER_TIMEOUT:
+130s` and `WATCHTOWER_SCHEDULE` (default `0 0 7 * * *`: new images are installed at 07:00 UTC, the middle of the night in
+Gainesville, never during a class). On start the server clears locks and half-made files left by a crash. Dev sign-ins
+survive a restart (the signing secret is kept in `<storage>/.dev-session-secret` unless `ECS_DEV_SESSION_SECRET` is set).
+
+**Database connections.** The server keeps up to `ECS_DB_POOL` (default 30) MySQL connections; requests beyond that wait
+for one (up to `ECS_DB_QUEUE`, default 500) instead of failing. MySQL's default `max_connections` is 151. The usage limits
+count the current minute in the server's memory and each day in MySQL with one atomic statement per window, so no shared
+row stays locked while other requests wait.
+
+**Storage.** Every 6 hours (`ECS_CLEANUP_HOURS`) the server removes what can be made again and is no longer needed
+(`server/storageCleanup.js`): video pieces older than `ECS_SEGMENT_KEEP_DAYS` (default 3), older videos of the same kind
+for the same version (a new video also replaces them at once), work folders and uploads left by a crash, and Recording
+Space reference voices nobody has played for `ECS_SPEECH_CACHE_DAYS` (default 60). It never removes a skit, a version, a
+take, a picture, a PowerPoint or the newest video of a live draft. It writes `DISK SPACE LOW` to the log when the skit
+storage has less than `ECS_DISK_MIN_FREE_GB` (default 5) GB or 10% free.
+
+**Deleting a draft** removes, at once and for good (`server/draftPurge.js`): its worksheet answers and attachments, its
+Recording Space script and recorded voice takes, its course link and checks, and its skit with every version, draft
+voice, recorded line, picture, PowerPoint and MP4 file. A skit that another of the person's live drafts still has
+open is kept. If the skit is being generated at that moment, the draft is hidden at once and the rest is removed by the
+next storage cleanup, which also clears drafts deleted before this existed.
 
 | Upload | Per file | Combined file bytes | File count |
 | --- | --- | --- | --- |

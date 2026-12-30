@@ -201,6 +201,9 @@
 
 .hood-assignment-form { display: grid; gap: 10px; margin: 12px 0; max-width: 560px; }
 .hood-assignment-form fieldset { border: 1px solid #cfc7b6; border-radius: 6px; }
+.hood-outputs { display: grid; gap: 6px; padding: 8px 10px; }
+.hood-outputs .hood-note { margin: 0; }
+.hood-outputs label:has(input:disabled) { color: #777; }
 .hood-note { color: #626873; font-size: 13px; margin: 0; }
 .hood-map-list { list-style: none; margin: 0 0 12px; padding: 0; }
 .hood-map-list li { display: grid; gap: 4px; padding: 6px 0; border-top: 1px solid #e6dfd0; }
@@ -244,3 +247,17 @@
 .hood-card-collapsed { padding-top: .85rem; padding-bottom: .85rem; }
 .hood-card-collapsed-title { margin: 0; font-size: 1.1rem; line-height: 1.5rem; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .hood-card-toggle svg { transition: none; } }
+
+/* Simulation type, at the top of Under the Hood. */
+.hood-simtype { background: #fff; border: 2px solid #c8962b; border-radius: 8px; padding: 0.75rem 1rem; margin: 0 0 1rem; }
+.hood-simtype h2 { margin: 0 0 0.25rem; font-size: 1.15rem; }
+.hood-simtype-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 0.5rem; margin: 0.5rem 0; }
+.hood-simtype-option { display: flex; gap: 0.5rem; align-items: flex-start; border: 1px solid #d6c08f; border-radius: 6px; padding: 0.5rem 0.6rem; cursor: pointer; }
+.hood-simtype-option.hood-simtype-on { background: #fff3d6; border-color: #c8962b; font-weight: 700; }
+.hood-simtype-option.hood-simtype-later { color: #6b5d45; background: #f7f4ee; }
+.hood-page .hood-simtype-option input[type="radio"] { width: auto; flex: none; margin: 0.2rem 0 0; }
+.hood-simtype-option span { flex: 1; text-align: left; }
+.hood-simtype-option em { font-style: normal; font-weight: 400; }
+.hood-simtype-building { margin: 0.5rem 0; padding: 0.5rem 0.75rem; border: 1px dashed #b45309; border-radius: 6px; background: #fff7ed; color: #7c2d12; }
+.hood-report-detail { display: grid; gap: 4px; padding: 6px 10px; }
+.hood-report-detail .hood-note { margin: 0; }
