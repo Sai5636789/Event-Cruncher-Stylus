@@ -491,14 +491,14 @@ export default function UnderTheHood() {
                   <p className="hood-help">How many scenes the Spin writes, and the script-first switches. The prompt for the script and draft is in the Prompt window.</p>
                   <label htmlFor="hood-cycle1-scenes">Scenes per Cycle 1 skit</label>
                   <input id="hood-cycle1-scenes" type="number" min={1} max={6} value={settings.cycle1?.sceneCount || 2}
-                    onChange={event => { const sceneCount = Number(event.target.value); change(current => ({ cycle1: { language: 'German', requiredFaces: [], ...current.cycle1, sceneCount } })); }} />
+                    onChange={event => { const sceneCount = Number(event.target.value); change(current => ({ cycle1: { language: 'German', ...current.cycle1, sceneCount } })); }} />
                   <fieldset><legend>Script first</legend>
                     <p className="hood-help">Students build their script from their Speech Acts with a button (no spin) and mark it complete. Turn this on to keep the skit Spin locked until they have.</p>
                     <label><input type="checkbox" checked={!!settings.cycle1?.holdSpinUntilScript}
-                      onChange={event => { const holdSpinUntilScript = event.target.checked; change(current => ({ cycle1: { language: 'German', sceneCount: 2, requiredFaces: [], ...current.cycle1, holdSpinUntilScript } })); }} /> Hold the Spin until the script is complete</label>
+                      onChange={event => { const holdSpinUntilScript = event.target.checked; change(current => ({ cycle1: { language: 'German', sceneCount: 2, ...current.cycle1, holdSpinUntilScript } })); }} /> Hold the Spin until the script is complete</label>
                     <label htmlFor="hood-cycle1-min-lines">Fewest Speech Acts a complete script needs</label>
                     <input id="hood-cycle1-min-lines" type="number" min={0} max={60} value={settings.cycle1?.minScriptLines ?? 2}
-                      onChange={event => { const minScriptLines = Math.max(0, Math.min(60, Math.round(Number(event.target.value) || 0))); change(current => ({ cycle1: { language: 'German', sceneCount: 2, requiredFaces: [], ...current.cycle1, minScriptLines } })); }} />
+                      onChange={event => { const minScriptLines = Math.max(0, Math.min(60, Math.round(Number(event.target.value) || 0))); change(current => ({ cycle1: { language: 'German', sceneCount: 2, ...current.cycle1, minScriptLines } })); }} />
                   </fieldset>
                 </HoodCard>
               </fieldset>

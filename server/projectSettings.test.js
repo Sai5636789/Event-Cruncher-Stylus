@@ -68,7 +68,6 @@ test('save and reload all six faces, keep IDs, and filter private data from work
     let publicResult = (await request('GET', guidancePath)).data;
     assert.deepEqual(publicResult, {
         criteria: Object.fromEntries(FACES.map(face => [face, [{ id: face, text: 'Guidance for ' + face }]])),
-        requiredFaces: [],
     });
 
     const result = { scenario: 'Two friends plan dinner.', gaps: [], variations: [] };

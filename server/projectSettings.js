@@ -11,7 +11,7 @@ function emptySettings() {
         vocabulary: [],
         adminInstructions: '',
         criteriaInstructions: '',
-        cycle1: { language: 'German', sceneCount: 2, requiredFaces: [], holdSpinUntilScript: false, minScriptLines: 2 },
+        cycle1: { language: 'German', sceneCount: 2, holdSpinUntilScript: false, minScriptLines: 2 },
         generation: { questions: 2, descriptions: 1 },
     };
 }
@@ -21,10 +21,10 @@ function normalizeSettings(value) {
     const { criteria, sourceMaterial, vocabulary, adminInstructions } = value;
     const criteriaInstructions = value.criteriaInstructions ?? '';
     const generation = value.generation ?? { questions: 2, descriptions: 1 };
-    const cycle1 = value.cycle1 || { language: 'German', sceneCount: 2, requiredFaces: [] };
+    const cycle1 = value.cycle1 || { language: 'German', sceneCount: 2 };
     const holdSpinUntilScript = cycle1.holdSpinUntilScript ?? false, minScriptLines = cycle1.minScriptLines ?? 2;
     if (typeof holdSpinUntilScript !== 'boolean' || !Number.isInteger(minScriptLines) || minScriptLines < 0 || minScriptLines > 60) return null;
-    if (cycle1.language !== 'German' || !Number.isInteger(cycle1.sceneCount) || cycle1.sceneCount < 1 || cycle1.sceneCount > 6 || !Array.isArray(cycle1.requiredFaces) || cycle1.requiredFaces.length > 6 || new Set(cycle1.requiredFaces).size !== cycle1.requiredFaces.length || cycle1.requiredFaces.some(face => !FACES.includes(face))) return null;
+    if (cycle1.language !== 'German' || !Number.isInteger(cycle1.sceneCount) || cycle1.sceneCount < 1 || cycle1.sceneCount > 6) return null;
     const ids = new Set();
     const validText = (text, max) => typeof text === 'string' && text.length <= max;
     const validId = id => {
@@ -60,7 +60,8 @@ function normalizeSettings(value) {
     normalized.sourceMaterial = sourceMaterial.trim();
     normalized.adminInstructions = adminInstructions.trim();
     normalized.criteriaInstructions = criteriaInstructions.trim();
-    normalized.cycle1 = { language: cycle1.language, sceneCount: cycle1.sceneCount, requiredFaces: cycle1.requiredFaces, holdSpinUntilScript, minScriptLines };
+    // An old requiredFaces list (never used) is dropped here.
+    normalized.cycle1 = { language: cycle1.language, sceneCount: cycle1.sceneCount, holdSpinUntilScript, minScriptLines };
     normalized.generation = { questions: generation.questions, descriptions: generation.descriptions };
     return normalized;
 }
@@ -183,7 +184,7 @@ function installProjectSettings(app, db, env = process.env, options = {}) {
         try {
             // Only the manager's own preview may name a course; anyone else gets the default set (students use /api/workspace/guidance).
             const { settings } = await load(isLocalAdmin(req) ? courseOf(req) : null);
-            res.json({ criteria: studentGuidance(settings), requiredFaces: settings.cycle1?.requiredFaces || [] });
+            res.json({ criteria: studentGuidance(settings) });
         } catch {
             unavailable(res);
         }
