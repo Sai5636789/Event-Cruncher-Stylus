@@ -13,10 +13,11 @@ export const typeName = id => SIMULATION_TYPES.find(type => type.id === id)?.nam
 // course or starts a new version, and students see it straight away.
 export default function SimulationTypeMenu({ course, disabled, onSaved }) {
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [building, setBuilding] = useState(null);
+  const [savedId, setSavedId] = useState(null);   // the type just saved: it carries the ✓ Saved badge
   const current = course?.settings?.simulationType || 2;
 
   async function choose(type) {
-    setMessage('');
+    setMessage(''); setSavedId(null);
     if (!type.ready) { setBuilding(type); return; }
     setBuilding(null);
     if (type.id === current) return;
@@ -26,6 +27,7 @@ export default function SimulationTypeMenu({ course, disabled, onSaved }) {
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || 'Could not save the simulation type. Please try again.');
       onSaved?.(body.assignment);
+      setSavedId(type.id);
       setMessage(`Saved. Students in ${course.name} now make: ${type.name}.`);
     } catch (reason) { setMessage(reason.message); } finally { setBusy(false); }
   }
@@ -36,13 +38,14 @@ export default function SimulationTypeMenu({ course, disabled, onSaved }) {
       {!course
         ? <p className="hood-note">Choose a course above to set its simulation type. New courses start as {SIMULATION_TYPES[1].name}.</p>
         : <>
-          <p className="hood-note">What students in <strong>{course.name}</strong> make from their six faces. You can change it at any time; it does not lock the course or start a new version.</p>
+          <p className="hood-note">What students in <strong>{course.name}</strong> make from their six faces. You can change it at any time; it does not lock the course or start a new version. <strong>It saves as soon as you click: Save settings is not needed.</strong></p>
           <div className="hood-simtype-options" role="radiogroup" aria-label={`Simulation type for ${course.name}`}>
             {SIMULATION_TYPES.map(type => (
               <label key={type.id} className={`hood-simtype-option${type.id === current ? ' hood-simtype-on' : ''}${type.ready ? '' : ' hood-simtype-later'}`}>
                 <input type="radio" name="hood-simtype" checked={type.id === current} disabled={disabled || busy}
                   onChange={() => choose(type)} />
-                <span>{type.id}. {type.name}{!type.ready && <em> · Under Construction</em>}</span>
+                <span>{type.id}. {type.name}{!type.ready && <em> · Under Construction</em>}
+                  {savedId === type.id && <span className="hood-simtype-saved">✓ Saved automatically</span>}</span>
               </label>))}
           </div>
           {building

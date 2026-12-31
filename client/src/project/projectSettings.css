@@ -259,6 +259,7 @@
 .hood-page .hood-simtype-option input[type="radio"] { width: auto; flex: none; margin: 0.2rem 0 0; }
 .hood-simtype-option span { flex: 1; text-align: left; }
 .hood-simtype-option em { font-style: normal; font-weight: 400; }
+.hood-simtype-option span.hood-simtype-saved { display: table; margin-top: 0.35rem; padding: 0.1rem 0.5rem; border-radius: 999px; background: #dcfce7; color: #14532d; border: 1px solid #16a34a; font-size: 0.8rem; font-weight: 700; }
 .hood-simtype-building { margin: 0.5rem 0; padding: 0.5rem 0.75rem; border: 1px dashed #b45309; border-radius: 6px; background: #fff7ed; color: #7c2d12; }
 .hood-report-detail { display: grid; gap: 4px; padding: 6px 10px; }
 .hood-report-detail .hood-note { margin: 0; }

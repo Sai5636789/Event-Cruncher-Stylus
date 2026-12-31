@@ -37,6 +37,19 @@ test('choosing the narrative saves it at once and reports the saved course', asy
   await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ settings: { simulationType: 1 } })));
   expect(sent).toEqual({ url: '/api/admin/assignments/c1/type', method: 'PUT', body: { simulationType: 1 } });
   expect(screen.getByRole('status').textContent).toBe('Saved. Students in MEM 3510 now make: Narrative with Visualizations.');
+  expect(screen.getByLabelText(/1\. Narrative with Visualizations\s*✓ Saved automatically/)).toBeInTheDocument();   // the badge sits on the saved type
+  expect(screen.getAllByText('✓ Saved automatically')).toHaveLength(1);
+});
+
+test('the note says it saves on click, and the badge goes when another type is chosen or a save is refused', async () => {
+  expect.hasAssertions();
+  render(<SimulationTypeMenu course={course} />);
+  expect(screen.getByText(/It saves as soon as you click: Save settings is not needed/)).toBeInTheDocument();
+  expect(screen.queryByText('✓ Saved automatically')).toBeNull();      // nothing was saved yet
+  global.fetch = jest.fn(() => Promise.resolve({ ok: false, json: async () => ({ error: 'Refused.' }) }));
+  fireEvent.click(screen.getByLabelText(/1\. Narrative/));
+  await screen.findByText('Refused.');
+  expect(screen.queryByText('✓ Saved automatically')).toBeNull();
 });
 
 test('a refused save shows the server message', async () => {

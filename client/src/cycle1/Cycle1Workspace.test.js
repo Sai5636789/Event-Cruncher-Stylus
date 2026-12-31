@@ -8,6 +8,7 @@ jest.mock('../project/recordingTab', () => ({ getRecordingContext: () => 'tab-1'
 jest.mock('../review/ReviewPanel', () => () => <div>Engine 2 panel</div>);
 jest.mock('./ScriptFirstPanel', () => () => null);
 jest.mock('./FinalizePanel', () => () => null);
+jest.mock('./NarrativeWorkspace', () => { const React = require('react'); return React.forwardRef(function NarrativeStandIn(props, ref) { React.useImperativeHandle(ref, () => ({ spin: () => {} })); return <div>Narrative workspace</div>; }); });
 jest.mock('./VersionList', () => () => <div>Versions list</div>);
 jest.mock('./DeckEditor', () => ({ onRecord, recordKey }) => <div>Deck (record windows closed: {recordKey}){onRecord && <button type="button" onClick={onRecord}>Record from the MP4 steps</button>}</div>);
 jest.mock('./RecordLines', () => ({ onClose }) => <div role="dialog" aria-label="Record your lines"><button type="button" onClick={onClose}>Close recording</button></div>);
@@ -83,4 +84,11 @@ test('Record your lines opened from the PowerPoint window comes back to the Powe
   fireEvent.click(screen.getByRole('button', { name: 'Close recording' }));
   expect(await screen.findByText('Deck (record windows closed: 1)')).toBeInTheDocument();
   expect(screen.queryByRole('dialog', { name: 'Skit workspace' })).toBeNull();
+});
+
+test('a new draft in a narrative course (no skit yet) opens the narrative workspace, so Spin writes the narrative', async () => {
+  workspaceFetch.mockImplementation(async () => ({ ok: true, status: 200, json: async () => ({ project: null, outputs: { type: 1, pptx: false, mp4: false, report: true } }) }));
+  render(<Cycle1Workspace />);
+  expect(await screen.findByText('Narrative workspace')).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: 'Narrative workflow' })).toBeInTheDocument();
 });

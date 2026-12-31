@@ -151,7 +151,7 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
     if (!begin()) return;
     try {
       await api('/projects', undefined, 'DELETE');
-      setState({ project: null }); requestId.current = null; setStatus('This skit was cleared.');
+      setState(current => ({ project: null, outputs: current?.outputs })); requestId.current = null; setStatus('This skit was cleared.');
     } catch (reason) { setError(reason.message); } finally { end(); }
   }
   function openFromSpin() {

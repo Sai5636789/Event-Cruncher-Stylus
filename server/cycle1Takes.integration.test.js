@@ -206,3 +206,13 @@ test('a narrative course cannot make a skit: Spin is refused before anything is 
     const [after] = await db.query('SELECT (SELECT COUNT(*) FROM cycle1_projects) AS projects, (SELECT COUNT(*) FROM cycle1_operations) AS operations');
     assert.deepEqual(after, before);
 });
+
+test('a new draft with no skit yet still says what its course makes, so a narrative course opens the narrative workspace', { skip: !enabled }, async () => {
+    const fresh = randomUUID();
+    courseSettings = { simulationType: 1 };
+    try {
+        const r = await call('GET', '/api/cycle1/current', { tab: fresh });
+        assert.equal(r.status, 200); assert.equal(r.body.project, null); assert.equal(r.body.outputs.type, 1);
+    } finally { courseSettings = {}; }
+    assert.equal((await call('GET', '/api/cycle1/current', { tab: fresh })).body.outputs.type, 2);   // a skit course
+});

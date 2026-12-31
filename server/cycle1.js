@@ -371,7 +371,9 @@ function installCycle1(app, db, authenticate, loadSettings, protection, options 
     }));
     app.get('/api/cycle1/current', recordingContext, route(async (req, res) => {
         const [rows] = await db.execute('SELECT project_id FROM cycle1_tabs WHERE workspace_id = ? AND context_id = ?', [req.workspaceUser, req.recordingContext]);
-        res.json(rows.length ? await summary(await project(req, rows[0].project_id)) : { project: null });
+        // A draft with no skit yet still says what its course makes, so a narrative course opens its narrative workspace.
+        res.json(rows.length ? await summary(await project(req, rows[0].project_id))
+            : { project: null, outputs: options.assignmentFor ? outputsOf((await options.assignmentFor(req.workspaceUser, req.recordingContext)).settings) : outputsOf() });
     }));
     app.get('/api/cycle1/projects/:projectId', route(async (req, res) => res.json(await summary(await project(req)))));
     app.post('/api/cycle1/spin', recordingContext, ...(protection?.ai || []), route(async (req, res) => {

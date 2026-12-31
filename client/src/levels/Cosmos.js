@@ -555,6 +555,8 @@ const Cosmos = () => {
     }
   };
 
+  // The server's own reason when it refuses (for example the faces lock after the first Spin), else the fallback.
+  const reasonOf = async (response, fallback) => (await response.json().catch(() => ({}))).error || fallback;
   const showToast = (msg) => {
     clearTimeout(toastTimerRef.current);
     setToastMessage(msg);
@@ -1206,7 +1208,7 @@ const Cosmos = () => {
     setShowClearConfirm(false);
     if (!userId) return;
     const cleared = await fetch(`${API_BASE_URL}/api/avdata/clear/${userId}`, { method: "DELETE" });
-    if (!cleared.ok) { showToast('Could not clear worksheet data. Please retry.'); return; }
+    if (!cleared.ok) { showToast(await reasonOf(cleared, 'Could not clear worksheet data. Please retry.')); return; }
     pendingAnswersRef.current = {};
     setFaceTexts({});
     setFaceFiles({});
@@ -1292,7 +1294,7 @@ const Cosmos = () => {
       headers: { "Content-Type": "application/json" },
     });
 
-    if (!savedAnswer.ok) { showToast('Could not save this worksheet. Please retry.'); return; }
+    if (!savedAnswer.ok) { showToast(await reasonOf(savedAnswer, 'Could not save this worksheet. Please retry.')); return; }
     delete pendingAnswersRef.current[face];
 
     if (inputText?.trim()) logInteraction('face_text_added', { face, text: inputText });
@@ -1304,7 +1306,7 @@ const Cosmos = () => {
       formData.append("face", face);
       selectedFiles.forEach((file) => formData.append("files", file));
       const savedFiles = await fetch(`${API_BASE_URL}/api/avfiles/upload`, { method: "POST", body: formData });
-      if (!savedFiles.ok) { showToast('Could not save attachments. Please retry.'); return; }
+      if (!savedFiles.ok) { showToast(await reasonOf(savedFiles, 'Could not save attachments. Please retry.')); return; }
       setTempFaceFiles(current => ({ ...current, [selectedFaceIndex]: { ...current[selectedFaceIndex], pending: [] } }));
       logInteraction('face_file_uploaded', { face, files: selectedFiles.map(f => f.name).join(', ') });
     }
