@@ -253,7 +253,6 @@ export default function UnderTheHood() {
 
   const emptyFaces = settings ? faces.filter(name => !settings.criteria[name].some(entry => entry.text.trim())) : [];
   const narrativeCourse = courses.find(item => item.id === course)?.settings?.simulationType === 1;
-  const reviewNotices = notices.filter(note => /^(Who|What|Where|When|How|Why):/.test(note));
   const entries = settings?.criteria[face] || [];
   const pending = suggestions?.[face] || [];
   const counts = settings?.generation || { questions: 2, descriptions: 1 };
@@ -388,7 +387,10 @@ export default function UnderTheHood() {
                       <p className="hood-help">Start with corpus text, or select an uploaded file using its checkbox. Images also need a topic or scene description.</p>}
                   </div>
                   {!validCounts && <p role="alert" className="hood-inline-error">Choose between 1 and 12 questions and descriptive sentences combined.</p>}
-                  {notices.length > 0 && <ul className="hood-generation-notices">{notices.map(note => <li key={note}>{note}</li>)}</ul>}
+                  {notices.length > 0 && <div className="hood-generation-notices" role="status" aria-label="Generation notes">
+                    <button type="button" className="hood-notices-close" aria-label="Dismiss these notes" title="Dismiss" onClick={() => setNotices([])}>×</button>
+                    <ul>{notices.map(note => <li key={note}>{note}</li>)}</ul>
+                  </div>}
                 </HoodCard>
 
                 <HoodCard title="5W1H Criteria" className="hood-criteria" aria-labelledby="hood-criteria">
@@ -396,10 +398,6 @@ export default function UnderTheHood() {
                     <div><div className="hood-section-label">03 · Review &amp; edit</div><h2 id="hood-criteria">5W1H Criteria</h2></div>
                     <span className="hood-help">Shared with the six worksheets after saving</span>
                   </div>
-                  {suggestions && reviewNotices.length > 0 && <div className="hood-review-notices" role="status">
-                    <p>Verified suggestions are ready. Some entries were withheld:</p>
-                    <ul>{reviewNotices.map(note => <li key={note}>{note}</li>)}</ul>
-                  </div>}
                   <div className="hood-face-nav" aria-label="Criteria categories">
                     {faces.map(name => (
                       <button key={name} type="button" className={name === face ? 'hood-face-active' : ''}

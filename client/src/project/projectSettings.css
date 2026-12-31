@@ -155,7 +155,10 @@
 .hood-generation-controls label { display: grid; gap: .5rem; font-size: .86rem; }
 .hood-generation-controls button { min-height: 43px; }
 .hood-inline-error { color: #8a2323; font-size: .9rem; }
-.hood-generation-notices { padding-left: 1.1rem; color: #63501c; font-size: .9rem; line-height: 1.5; }
+.hood-generation-notices { position: relative; padding: .8rem 2.4rem .8rem 1rem; background: #fff9e9; border: 1px solid #dfce98; border-radius: 5px; color: #63501c; font-size: .9rem; line-height: 1.6; }
+.hood-generation-notices ul { padding-left: 1.1rem; margin: 0; }
+.hood-notices-close { position: absolute; top: .35rem; right: .4rem; width: 1.8rem; height: 1.8rem; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #63501c; font-size: 1.2rem; line-height: 1; cursor: pointer; }
+.hood-notices-close:hover, .hood-notices-close:focus-visible { background: #f3e6bd; }
 .hood-corpus-files { padding: 1rem 0 0; border-top: 1px solid #e2e9ed; }
 .hood-corpus-files summary { color: #15536d; font-weight: 600; cursor: pointer; }
 .hood-corpus-files > p, .hood-corpus-files > label, .hood-corpus-files > button { margin-top: .8rem; }
@@ -192,8 +195,6 @@
 
 .hood-generation-error { padding: .8rem 1rem; border-left: 3px solid #a32929; background: #fff3f1; color: #8a2323; border-radius: 4px; line-height: 1.6; overflow-wrap: anywhere; }
 
-.hood-review-notices { padding: .8rem 1rem; background: #fff9e9; border: 1px solid #dfce98; border-radius: 5px; color: #63501c; font-size: .9rem; line-height: 1.6; }
-.hood-review-notices ul { padding-left: 1.1rem; margin-top: .4rem; }
 
 .hood-danger { border-color: #d9a5b3; }
 .hood-danger h2 { color: #8a1f3a; }

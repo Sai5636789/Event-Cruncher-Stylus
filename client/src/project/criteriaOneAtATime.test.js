@@ -130,3 +130,17 @@ test('Rule OFF: Regenerate sends the room chosen just now, and the new question 
   expect(calls.find(c => c.url === '/api/admin/project-settings/regenerate').body.settings.criteria.who[0].place).toBe('where');
   expect(within(box).getByText('New question for Who + Where')).toBeInTheDocument();
 });
+
+test('generation notes show once, under Generate, and the × dismisses them', async () => {
+  const filled = Object.fromEntries(['who', 'what', 'where', 'when', 'how'].map(face => [face, [{ id: face, text: `Frage ${face}?`, visible: true }]]));
+  const note = 'Why: 1 of 3 suggestions passed review. 1 question(s) and 1 description(s) were withheld because they were missing, duplicated, or could not be confirmed in this category. You can edit or add criteria manually.';
+  open(base(filled), {
+    '/api/admin/project-settings/generate': () => response({ faces: ['why'], notices: [note], criteria: { ...empty(), why: [{ id: 's1', kind: 'question', text: 'Warum kommt Alice?' }] } }),
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Generate 5W1H criteria' }));
+  const notes = await screen.findByRole('status', { name: 'Generation notes' });
+  expect(screen.getAllByText(note)).toHaveLength(1);
+  fireEvent.click(within(notes).getByRole('button', { name: 'Dismiss these notes' }));
+  expect(screen.queryByText(note)).toBeNull();
+  expect(screen.getByText('Warum kommt Alice?')).toBeInTheDocument();   // the suggestions stay
+});
