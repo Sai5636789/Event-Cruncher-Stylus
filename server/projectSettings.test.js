@@ -170,3 +170,12 @@ test('outside the manager preview, the public criteria route gives no criteria',
     const result = (await request('GET', guidancePath)).data;
     assert.deepEqual(result.criteria, Object.fromEntries(FACES.map(face => [face, []])));
 });
+
+test('a course works in German or English; any other language is refused', () => {
+    const { normalizeSettings, languageOf } = require('./projectSettings');
+    const withLanguage = language => ({ ...emptySettings(), cycle1: { ...emptySettings().cycle1, language } });
+    assert.equal(normalizeSettings(withLanguage('English')).cycle1.language, 'English');
+    assert.equal(normalizeSettings(withLanguage('German')).cycle1.language, 'German');
+    assert.equal(normalizeSettings(withLanguage('French')), null);
+    assert.deepEqual([languageOf(withLanguage('English')), languageOf({}), languageOf(undefined)], ['English', 'German', 'German']);
+});

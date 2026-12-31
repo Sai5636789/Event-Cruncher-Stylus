@@ -483,10 +483,17 @@ export default function UnderTheHood() {
                   </button>
                   </div>
                 </HoodCard>
-                <HoodCard title="Skit settings">
+                <HoodCard title="Language and skit settings">
                   <div className="hood-section-label">04 · Skit</div>
-                  <h2>Skit settings</h2>
-                  <p className="hood-help">How many scenes the Spin writes, and the script-first switches. The prompt for the script and draft is in the Prompt window.</p>
+                  <h2>Language and skit settings</h2>
+                  <p className="hood-help">The course language, how many scenes the Spin writes, and the script-first switches. The prompt for the script and draft is in the Prompt window.</p>
+                  <label htmlFor="hood-cycle1-language">Language students write in</label>
+                  <select id="hood-cycle1-language" aria-describedby="hood-cycle1-language-help" value={settings.cycle1?.language || 'German'}
+                    onChange={event => { const language = event.target.value; change(current => ({ cycle1: { sceneCount: 2, ...current.cycle1, language } })); }}>
+                    <option value="German">German</option>
+                    <option value="English">English</option>
+                  </select>
+                  <p id="hood-cycle1-language-help" className="hood-help">The Spin, Generate Script and the answer check work in this language. Only a German course refuses worksheets and scripts that are not in German. The skit voices are German.</p>
                   <label htmlFor="hood-cycle1-scenes">Scenes per Cycle 1 skit</label>
                   <input id="hood-cycle1-scenes" type="number" min={1} max={6} value={settings.cycle1?.sceneCount || 2}
                     onChange={event => { const sceneCount = Number(event.target.value); change(current => ({ cycle1: { language: 'German', ...current.cycle1, sceneCount } })); }} />

@@ -4,6 +4,10 @@ const FACES = ['who', 'what', 'where', 'when', 'how', 'why'];
 const SETTINGS_PATH = '/api/admin/project-settings';
 const { validPlace } = require('./ecsRule/scube36');
 
+// The languages a course can work in. The German checks (worksheets, scripts) apply to German courses only.
+const LANGUAGES = ['German', 'English'];
+const languageOf = settings => (LANGUAGES.includes(settings?.cycle1?.language) ? settings.cycle1.language : 'German');
+
 function emptySettings() {
     return {
         criteria: Object.fromEntries(FACES.map(face => [face, []])),
@@ -24,7 +28,7 @@ function normalizeSettings(value) {
     const cycle1 = value.cycle1 || { language: 'German', sceneCount: 2 };
     const holdSpinUntilScript = cycle1.holdSpinUntilScript ?? false, minScriptLines = cycle1.minScriptLines ?? 2;
     if (typeof holdSpinUntilScript !== 'boolean' || !Number.isInteger(minScriptLines) || minScriptLines < 0 || minScriptLines > 60) return null;
-    if (cycle1.language !== 'German' || !Number.isInteger(cycle1.sceneCount) || cycle1.sceneCount < 1 || cycle1.sceneCount > 6) return null;
+    if (!LANGUAGES.includes(cycle1.language) || !Number.isInteger(cycle1.sceneCount) || cycle1.sceneCount < 1 || cycle1.sceneCount > 6) return null;
     const ids = new Set();
     const validText = (text, max) => typeof text === 'string' && text.length <= max;
     const validId = id => {
@@ -209,4 +213,4 @@ function installProjectSettings(app, db, env = process.env, options = {}) {
     return load;
 }
 
-module.exports = { FACES, emptySettings, installProjectSettings, studentGuidance, withoutCourseMaterial, forStudentDraft };
+module.exports = { FACES, emptySettings, normalizeSettings, installProjectSettings, studentGuidance, withoutCourseMaterial, forStudentDraft, LANGUAGES, languageOf };

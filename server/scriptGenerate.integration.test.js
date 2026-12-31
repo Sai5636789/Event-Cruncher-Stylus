@@ -21,7 +21,7 @@ const { linesOf } = require('./cycle1Model');
 const enabled = process.env.ECS_INTEGRATION === '1';
 const DB = `ecsdb_script_${process.pid}`;
 const conn = { host: process.env.MYSQL_HOST || '127.0.0.1', user: process.env.MYSQL_USER || 'root', password: process.env.MYSQL_PASSWORD || 'mysql' };
-let admin, db, server, base, storage, alice, courseType = 1;
+let admin, db, server, base, storage, alice, courseType = 1, courseId = '11111111-1111-4111-8111-111111111111';
 const TAB = randomUUID();
 const settings = { criteria: {}, vocabulary: [], sourceMaterial: '', adminInstructions: '', cycle1: { language: 'German', sceneCount: 2, holdSpinUntilScript: false, minScriptLines: 2 } };
 const ANSWERS = { who: 'Hans und Alice sind Studenten in Gainesville.', what: 'Sie essen zusammen und sprechen über das Wochenende.', when: 'Es ist ein sonniger Samstag im Sommer.',
@@ -75,11 +75,12 @@ before(async () => {
     const app = express(); app.use(express.json());
     const authenticate = (req, res, next) => { req.workspaceUser = Number(req.headers['x-test-user']); next(); };
     const loadSettings = async () => ({ settings, revision: 1 });
-    const assignmentFor = async () => ({ id: null, rule: 'off', settings: { simulationType: courseType } });
+    const assignmentFor = async () => ({ id: courseId, rule: 'off', settings: { simulationType: courseType } });
+    const courseIdFor = async () => courseId;
     installWorkspaceRecordingStore(app, db, authenticate);
     installWorksheetTabs(app, db, authenticate, createBoundedUpload('files'), []);
     const script = installScriptFirst(app, db, { authenticate, loadSettings, assignmentFor, engine: scriptEngine });
-    installCycle1(app, db, authenticate, loadSettings, null, { env: {}, imageEngine: null, storageRoot: storage, assignmentFor, engine: skitEngine, guardSpin: script.guardSpin, fixedScript: script.fixedScript });
+    installCycle1(app, db, authenticate, loadSettings, null, { env: {}, imageEngine: null, storageRoot: storage, assignmentFor, courseIdFor, engine: skitEngine, guardSpin: script.guardSpin, fixedScript: script.fixedScript });
     server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
     base = `http://127.0.0.1:${server.address().port}`;
     await get('/api/cycle1/current');   // creates the skit tables
@@ -196,4 +197,39 @@ test('one script at a time per draft, and 120 drafts generating at the same time
     assert.deepEqual(statuses, Array(120).fill(200));
     for (const [i, t] of tabs.entries()) assert.ok((await speechActsOf(t)).acts.every(a => a.text.endsWith(`(Nummer ${i}: Hans und Alice sind Studenten.)`)), `draft ${i} has only its own lines`);
     assert.ok(took < 15000, `120 scripts took ${took} ms`);
+});
+
+test('a draft with no course gets no Generate Script and no Spin, and no AI is asked', { skip: !enabled }, async () => {
+    const tab = randomUUID(); await fill(tab);
+    courseId = null; scriptCalls = []; skitCalls = [];
+    try {
+        let r = await post('/api/script/generate', {}, { tab });
+        assert.equal(r.status, 409); assert.equal(r.body.code, 'NO_COURSE'); assert.match(r.body.error, /Choose your course/);
+        r = await post('/api/cycle1/spin', { requestId: randomUUID() }, { tab });
+        assert.equal(r.status, 409); assert.equal(r.body.code, 'NO_COURSE');
+        assert.equal((await get('/api/cycle1/current', { tab })).body.course, false, 'the Spin button is told there is no course');
+        assert.deepEqual([scriptCalls.length, skitCalls.length], [0, 0]);
+    } finally { courseId = '11111111-1111-4111-8111-111111111111'; }
+    assert.equal((await get('/api/cycle1/current', { tab })).body.course, true);
+});
+
+test('an English course: English worksheets pass the Spin, an English script is kept, and the AI is told English', { skip: !enabled }, async () => {
+    const english = { who: 'Maria and Tom are engineers on the bridge design team.', what: 'They test a new steel beam under a heavy load.', when: 'The test runs on Monday morning before the review.',
+        where: 'They work in the structures lab at the university.', why: 'The beam must carry the load safely before it is built.', how: 'They use strain gauges and a hydraulic press.' };
+    const tab = randomUUID();
+    settings.cycle1.language = 'German';
+    try {
+        await fill(tab, english);
+        let r = await post('/api/cycle1/spin', { requestId: randomUUID() }, { tab });
+        assert.equal(r.status, 400); assert.match(r.body.error, /Write these worksheets in German/, 'a German course still refuses English');
+        settings.cycle1.language = 'English'; scriptCalls = []; skitCalls = [];
+        englishFirst.add(english.who);
+        r = await post('/api/script/generate', {}, { tab });
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        assert.equal(scriptCalls.length, 1, 'the English script is not sent back');
+        assert.match(scriptCalls[0][0].content, /English skit assignment\. Write the dialogue script of a short skit in English/);
+        r = await post('/api/cycle1/spin', { requestId: randomUUID() }, { tab });
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        assert.match(skitCalls[0][0].content, /English skit assignment/);
+    } finally { settings.cycle1.language = 'German'; englishFirst.delete(english.who); }
 });

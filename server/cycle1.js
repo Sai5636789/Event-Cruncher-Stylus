@@ -30,9 +30,11 @@ const SCHEMA = [
 `CREATE TABLE IF NOT EXISTS cycle1_log (id BIGINT AUTO_INCREMENT PRIMARY KEY, project_id CHAR(36) NOT NULL, version INT NOT NULL, editor_id INT NOT NULL, action VARCHAR(16) NOT NULL, slide_key VARCHAR(80) NULL, slide_label VARCHAR(160) NULL, field VARCHAR(40) NULL, before_text TEXT NULL, after_text TEXT NULL, note VARCHAR(500) NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX(project_id, id), FOREIGN KEY(project_id) REFERENCES cycle1_projects(id) ON DELETE CASCADE) ENGINE=InnoDB`,
 ];
 const { topicStems, offTopicFaces, notGermanFaces } = require('./topicMatch');
+const { languageOf } = require('./projectSettings');
 const parse = value => typeof value === 'string' ? JSON.parse(value) : value;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const VOICE_WAIT_MS = 20000;   // how long a draft-voice request waits in the voice line before it answers with its place
+const NO_COURSE_SPIN = 'Choose your course (top right) before the Spin.';
 function problem(status, message) { const error = new Error(message); error.status = status; throw error; }
 function installCycle1(app, db, authenticate, loadSettings, protection, options = {}) {
     const env = options.env || process.env, engine = options.engine || createEngine1(env), speak = options.synthesize || ((text, signal) => synthesize(text, env, signal));
@@ -65,7 +67,7 @@ function installCycle1(app, db, authenticate, loadSettings, protection, options 
         await db.query('DELETE FROM cycle1_projects WHERE current_version = 0 AND busy_token IS NULL');
     })().catch(error => { ready = null; throw error; }));
     const location = key => { if (!/^[a-f0-9-]{36}\.(wav|pptx|mp4|png|jpg)$/.test(key || '')) problem(500, 'Invalid stored asset.'); return path.join(root, key); };
-    const route = handler => async (req, res) => { try { await handler(req, res); } catch (error) { console.error('Cycle 1:', error.code || error.name); if (!res.headersSent) res.status(error.status || 503).json({ error: error.status ? error.message : 'Cycle 1 could not finish this step. Your last valid saved draft is unchanged. Please retry.', ...(error.retryable === false ? { retryable: false } : {}), ...(['OUTPUT_OFF', 'FACES_EMPTY', 'FACES_LOCKED', 'ROOMS_EMPTY'].includes(error.code) ? { code: error.code } : {}), ...(Array.isArray(error.missing) ? { missing: error.missing } : {}) }); } };
+    const route = handler => async (req, res) => { try { await handler(req, res); } catch (error) { console.error('Cycle 1:', error.code || error.name); if (!res.headersSent) res.status(error.status || 503).json({ error: error.status ? error.message : 'Cycle 1 could not finish this step. Your last valid saved draft is unchanged. Please retry.', ...(error.retryable === false ? { retryable: false } : {}), ...(['OUTPUT_OFF', 'FACES_EMPTY', 'FACES_LOCKED', 'ROOMS_EMPTY', 'NO_COURSE'].includes(error.code) ? { code: error.code } : {}), ...(Array.isArray(error.missing) ? { missing: error.missing } : {}) }); } };
     app.use('/api/cycle1', authenticate, (req, res, next) => {
         res.set('Cache-Control', 'no-store');
         // Media elements cannot attach the tab header; the cookie still authenticates them.
@@ -336,7 +338,8 @@ function installCycle1(app, db, authenticate, loadSettings, protection, options 
                     if (!file.student) topicTexts.push(content); chars += content.length; if (chars > 60000) problem(413, 'Reference text exceeds 60,000 characters. Shorten the references before Spin.'); attachments.push({ name: file.name, text: content });
                 } else attachments.push({ name: file.name, note: 'Unsupported media: use a written transcript or description in the worksheet.' });
             }
-            const english = notGermanFaces(worksheets, required);
+            // Only a German course asks for German worksheets (an English course such as MEM3510 writes in English).
+            const english = languageOf(settings) === 'German' ? notGermanFaces(worksheets, required) : [];
             if (english.length) problem(400, `Write these worksheets in German: ${english.join(', ')}.`);
             const offTopic = offTopicFaces(worksheets, topicStems({ sourceMaterial: settings.sourceMaterial, vocabulary: settings.vocabulary, texts: topicTexts }), required);
             if (offTopic.length) problem(400, `These worksheets do not seem related to the chapter material: ${offTopic.join(', ')}. Use the chapter's topics and words, then try Spin again.`);
@@ -372,12 +375,17 @@ function installCycle1(app, db, authenticate, loadSettings, protection, options 
     app.get('/api/cycle1/current', recordingContext, route(async (req, res) => {
         const [rows] = await db.execute('SELECT project_id FROM cycle1_tabs WHERE workspace_id = ? AND context_id = ?', [req.workspaceUser, req.recordingContext]);
         // A draft with no skit yet still says what its course makes, so a narrative course opens its narrative workspace.
-        res.json(rows.length ? await summary(await project(req, rows[0].project_id))
-            : { project: null, outputs: options.assignmentFor ? outputsOf((await options.assignmentFor(req.workspaceUser, req.recordingContext)).settings) : outputsOf() });
+        const course = options.courseIdFor ? !!(await options.courseIdFor(req.workspaceUser, req.recordingContext)) : true;   // false: no Spin until a course is chosen
+        res.json({ ...(rows.length ? await summary(await project(req, rows[0].project_id))
+            : { project: null, outputs: options.assignmentFor ? outputsOf((await options.assignmentFor(req.workspaceUser, req.recordingContext)).settings) : outputsOf() }), course });
     }));
     app.get('/api/cycle1/projects/:projectId', route(async (req, res) => res.json(await summary(await project(req)))));
     app.post('/api/cycle1/spin', recordingContext, ...(protection?.ai || []), route(async (req, res) => {
         const key = req.body.requestId; if (!UUID.test(key || '')) problem(400, 'Spin needs a valid request ID.');
+        // A draft with no course has no criteria or material to work from: no Spin (and no AI call) until the student chooses one.
+        if (options.courseIdFor && !(await options.courseIdFor(req.workspaceUser, req.recordingContext))) {
+            const error = new Error(NO_COURSE_SPIN); error.status = 409; error.code = 'NO_COURSE'; throw error;
+        }
         // A narrative course has no skit: refuse before anything is stored or Engine 1 is asked (its Spin is /api/narrative/spin).
         if (options.assignmentFor && outputsOf((await options.assignmentFor(req.workspaceUser, req.recordingContext)).settings).type !== 2) {
             const error = new Error('This course makes a narrative, not a skit. Use the narrative Spin.'); error.status = 403; error.code = 'OUTPUT_OFF'; throw error;
