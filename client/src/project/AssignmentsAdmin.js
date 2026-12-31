@@ -156,16 +156,20 @@ export default function AssignmentsAdmin({ disabled, onChange, reloadKey }) {
   </>);
 }
 
-// Students who chose the wrong course ask to move; the instructor accepts (they move, their drafts are kept) or rejects.
+// Students who chose the wrong course ask to move; the instructor accepts (they move and their drafts in the old course
+// are deleted, final ones kept) or rejects.
 export function CourseRequests({ disabled }) {
   const [requests, setRequests] = useState(null), [message, setMessage] = useState(''), [busy, setBusy] = useState(false);
   const load = useCallback(() => request('/api/admin/course-requests', 'GET').then(body => setRequests(body.requests || [])).catch(reason => setMessage(reason.message)), []);
   useEffect(() => { load(); }, [load]);
   async function decide(row, decision) {
+    if (decision === 'accept' && !window.confirm(`Move ${row.login} to ${row.toName}?\n\nTheir drafts in ${row.fromName || 'the old course'} are deleted, with everything saved in them. Final (handed-in) drafts are kept.`)) return;
     setBusy(true); setMessage('');
     try {
-      await request(`/api/admin/course-requests/${row.id}`, 'POST', { decision });
-      setMessage(decision === 'accept' ? `${row.login} moved to ${row.toName}.` : `Rejected: ${row.login} stays in ${row.fromName}.`);
+      const body = await request(`/api/admin/course-requests/${row.id}`, 'POST', { decision });
+      const removed = body?.removed ? ` ${body.removed} draft${body.removed === 1 ? '' : 's'} in ${row.fromName} deleted.` : '';
+      const kept = body?.keptFinal ? ` ${body.keptFinal} final draft${body.keptFinal === 1 ? '' : 's'} kept.` : '';
+      setMessage(decision === 'accept' ? `${row.login} moved to ${row.toName}.${removed}${kept}` : `Rejected: ${row.login} stays in ${row.fromName}.`);
       await load();
     } catch (reason) { setMessage(reason.message); } finally { setBusy(false); }
   }
@@ -181,7 +185,7 @@ export function CourseRequests({ disabled }) {
           <button type="button" disabled={busy || disabled} onClick={() => decide(row, 'reject')}>Reject</button>
         </li>)}
       </ul>}
-      <p className="hood-note">Accepting moves the student into the new course: their new drafts start there and their earlier drafts are kept. They see your decision the next time they open ECS.</p>
+      <p className="hood-note">Accepting moves the student into the new course and deletes their drafts in the old course (final, handed-in drafts are kept). They start again in a new draft with the new course's criteria, and see your decision the next time they open ECS.</p>
       <button type="button" disabled={busy} onClick={load}>Refresh</button>{' '}
       <span role="status">{message}</span>
     </HoodCard>

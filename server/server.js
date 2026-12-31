@@ -160,7 +160,8 @@ const narrative = require('./narrative').installNarrative(app, db.promise(), { a
 // Per-assignment rule switch, the Rule OFF judge (Engine 2), the corpus map (Rule ON) and entry tagging.
 const corpusMap = require('./corpusMap').installCorpusMap(app, db.promise(), { adminGuard: loadProjectSettings.adminGuard, loadSettings: loadProjectSettings, protection: resourceProtection,
     levelFor: courseId => assignments.levelFor(courseId) });
-const assignments = require('./assignments').installAssignments(app, db.promise(), { adminGuard: loadProjectSettings.adminGuard, authenticate: authenticateWorkspace, loadCorpusMap: corpusMap.load });
+const assignments = require('./assignments').installAssignments(app, db.promise(), { adminGuard: loadProjectSettings.adminGuard, authenticate: authenticateWorkspace, loadCorpusMap: corpusMap.load,
+    removeDraft: (workspaceId, draftId) => require('./draftPurge').purgeDraft(db.promise(), cycle1.root, workspaceId, draftId) });
 app.locals.studentCourses = assignments;
 engine2Gates = require('./engine2').installEngine2(app, db.promise(), { authenticate: authenticateWorkspace, loadSettings: loadCourseSettings, assignmentFor: assignments.assignmentFor, lockFor: assignments.lockFor, protection: resourceProtection });
 // Finalize (item 9): Agree, the lock and one ZIP with everything handed in.

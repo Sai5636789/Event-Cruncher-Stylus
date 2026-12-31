@@ -31,18 +31,25 @@ test('a new assignment saves the display speed with the other settings, and lock
   expect(posted.requirements.who.text).toBe(0);
 });
 
-test('a course change request is accepted or rejected from the list', async () => {
+test('a course change request is accepted after a warning that the old drafts are deleted, and says what was deleted', async () => {
   const decided = [];
   let waiting = [{ id: 4, login: 'albert', fromName: 'German Skits', toName: 'MEM3510', reason: 'wrong course', createdAt: '2026-12-28T10:00:00Z' }];
   global.fetch = jest.fn((url, options) => {
-    if (options.method === 'POST') { decided.push([url, JSON.parse(options.body).decision]); waiting = []; return reply({ decided: 'accept' }); }
+    if (options.method === 'POST') { decided.push([url, JSON.parse(options.body).decision]); waiting = []; return reply({ decided: 'accept', removed: 2, keptFinal: 1 }); }
     return reply({ requests: waiting });
   });
+  const confirm = jest.spyOn(window, 'confirm');
   render(<CourseRequests />);
   await screen.findByText('albert');
   expect(screen.getByText(/German Skits → MEM3510/)).toBeTruthy();
+  confirm.mockReturnValueOnce(false);
   fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
-  await screen.findByText('albert moved to MEM3510.');
+  expect(confirm.mock.calls[0][0]).toMatch(/Their drafts in German Skits are deleted/);
+  expect(decided).toEqual([]);   // cancelled: nothing sent
+  confirm.mockReturnValueOnce(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
+  await screen.findByText('albert moved to MEM3510. 2 drafts in German Skits deleted. 1 final draft kept.');
+  confirm.mockRestore();
   expect(decided).toEqual([['/api/admin/course-requests/4', 'accept']]);
   expect(screen.getByText('No requests waiting.')).toBeTruthy();
 });

@@ -16,7 +16,7 @@ const DEFAULT_ASSIGNMENT = Object.freeze({ id: null, name: 'Default (no assignme
 // name stay editable.
 // A student belongs to one course: the first course they choose is theirs (student_courses), so they only ever see that
 // course's questions. To change it they send a request, which an administrator accepts or rejects (course_change_requests).
-function installAssignments(app, db, { adminGuard, authenticate, loadCorpusMap = async () => ({ answers: {} }) }) {
+function installAssignments(app, db, { adminGuard, authenticate, loadCorpusMap = async () => ({ answers: {} }), removeDraft = null }) {
     let ready;
     const ensure = () => ready || (ready = (async () => {
         await db.query(`CREATE TABLE IF NOT EXISTS ecs_assignments (
@@ -183,24 +183,42 @@ function installAssignments(app, db, { adminGuard, authenticate, loadCorpusMap =
         const [rows] = await db.execute(`SELECT ${NAMES} WHERE r.status = 'pending' ORDER BY r.created_at`);
         res.json({ requests: rows });
     }));
-    // Accept moves the student into the new course (their drafts are kept; new drafts start there). Reject keeps their course.
+    // The student's drafts in the course they are leaving, deleted like a draft the student deletes (everything it saved).
+    // A final draft is handed-in work and is kept (it is deleted only after Unlock). Returns { removed, keptFinal }.
+    async function removeOldDrafts(workspaceId, courseId) {
+        if (!removeDraft || !courseId) return { removed: 0, keptFinal: 0 };
+        const [rows] = await db.execute(`SELECT d.id FROM workspace_drafts d JOIN draft_assignments a ON a.workspace_id = d.workspace_id AND a.context_id = d.id
+            WHERE d.workspace_id = ? AND d.deleted_at IS NULL AND a.assignment_id = ?`, [workspaceId, courseId]);
+        let removed = 0, keptFinal = 0;
+        for (const { id } of rows) {
+            if (await require('./finalize').finalOf(db, workspaceId, id)) { keptFinal++; continue; }
+            await db.execute('UPDATE workspace_drafts SET deleted_at = CURRENT_TIMESTAMP WHERE workspace_id = ? AND id = ? AND deleted_at IS NULL', [workspaceId, id]);
+            removed++;
+            // A busy draft (a Spin running) is finished by the storage cleanup, as when a student deletes one.
+            await removeDraft(workspaceId, id).catch(error => { if (error.name !== 'DraftBusy' && error.constructor?.name !== 'DraftBusy') console.error('Old course draft not cleared yet:', error.code || error.name); });
+        }
+        return { removed, keptFinal };
+    }
+    // Accept moves the student into the new course and deletes their drafts in the old one (a final draft is kept); they
+    // start again in a new draft with the new course's criteria. Reject keeps their course and drafts.
     app.post('/api/admin/course-requests/:id', adminGuard, route(async (req, res) => {
         const id = Number(req.params.id), decision = req.body?.decision;
         if (!Number.isInteger(id) || !['accept', 'reject'].includes(decision)) return res.status(400).json({ error: 'Accept or reject a request from the list.' });
         const [rows] = await db.execute(`SELECT ${NAMES} WHERE r.id = ? AND r.status = 'pending'`, [id]);
         if (!rows.length) return res.status(404).json({ error: 'That request was already decided or withdrawn.' });
         const request = rows[0];
+        const [[{ workspace_id: workspaceId }]] = await db.execute('SELECT workspace_id FROM course_change_requests WHERE id = ?', [id]);
         if (decision === 'accept') {
             const [found] = await db.execute('SELECT 1 FROM ecs_assignments WHERE id = ? AND archived = 0', [request.toId]);
             if (!found.length) return res.status(409).json({ error: `${request.toName || 'That course'} was removed. Reject the request instead.` });
-            const [[{ workspace_id: workspaceId }]] = await db.execute('SELECT workspace_id FROM course_change_requests WHERE id = ?', [id]);
             await db.execute(`INSERT INTO student_courses (workspace_id, assignment_id) VALUES (?, ?)
                 ON DUPLICATE KEY UPDATE assignment_id = VALUES(assignment_id), chosen_at = CURRENT_TIMESTAMP`, [workspaceId, request.toId]);
         }
         const [result] = await db.execute(`UPDATE course_change_requests SET status = ?, decided_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'`,
             [decision === 'accept' ? 'accepted' : 'rejected', id]);
         if (!result.affectedRows) return res.status(404).json({ error: 'That request was already decided or withdrawn.' });
-        res.json({ decided: decision });
+        if (decision !== 'accept') return res.json({ decided: decision });
+        res.json({ decided: decision, ...(await removeOldDrafts(workspaceId, request.fromId)) });
     }));
 
     // ---- Student: asking to change course ----
