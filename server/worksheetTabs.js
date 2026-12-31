@@ -88,10 +88,6 @@ function installWorksheetTabs(app, db, authenticate, upload, protectUpload) {
         await log.fromRequest(req, { area: 'faces', action: 'clear', label: 'All faces' });
         res.json({ message: 'This tab’s worksheet answers and attachments cleared.' });
     }));
-    app.get('/api/avdata/files/:worksheetUserId/:worksheetFace', (req, res) => {
-        if (!owner(req, res) || !validFace(req, res, req.params.worksheetFace)) return;
-        res.status(404).json({ error: 'Use the worksheet attachment list.' });
-    });
     app.delete('/api/avdata/delete-file', locked, route(async (req, res) => {
         const face = validFace(req, res, req.body.face);
         if (!face) return;

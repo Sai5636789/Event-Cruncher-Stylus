@@ -393,31 +393,6 @@ const Cosmos = () => {
     return () => { alive = false; window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus); window.clearInterval(timer); };
   }, []);
 
-  // Hacker text (matches CubicLevel pattern)
-  const [hackText, setHackText] = useState("");
-  useEffect(() => {
-    const target = t("ECS");
-    const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*()-_=+[]{};:,<.>/?";
-    let rafId;
-    const start = performance.now();
-    const duration = 2000;
-    const scramble = (now) => {
-      const prog = Math.min(1, (now - start) / duration);
-      const revealed = Math.floor(prog * target.length);
-      let out = "";
-      for (let i = 0; i < target.length; i++) {
-        out +=
-          i < revealed || target[i] === " "
-            ? target[i]
-            : chars[Math.floor(Math.random() * chars.length)];
-      }
-      setHackText(out);
-      if (revealed < target.length) rafId = requestAnimationFrame(scramble);
-    };
-    rafId = requestAnimationFrame(scramble);
-    return () => cancelAnimationFrame(rafId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [t]);
 
   // UI state
   const [selectedFaceIndex, setSelectedFaceIndex] = useState(null);
@@ -442,16 +417,7 @@ const Cosmos = () => {
   const [isXlsxModalOpen, setIsXlsxModalOpen] = useState(false);
   const [spreadsheetData, setSpreadsheetData] = useState([]);
 
-  // ECS sector modal state
-  const [isSectorModalOpen, setIsSectorModalOpen] = useState(false);
-  const [sectorModalTitle, setSectorModalTitle] = useState("");
-  const [sectorModalSub, setSectorModalSub] = useState("");
-  const [sectorModalBody, setSectorModalBody] = useState("");
   const [showClearConfirm, setShowClearConfirm] = useState(false);
-  const [isValidationModalOpen, setIsValidationModalOpen] = useState(false);
-  const [validationResult, setValidationResult] = useState(null);
-  const [validationLoading, setValidationLoading] = useState(false);
-  const [validationError, setValidationError] = useState("");
   const [hoveredQuadrant, setHoveredQuadrant] = useState(null);
   const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
 
@@ -524,36 +490,7 @@ const Cosmos = () => {
   const longPressTimerRef = useRef(null);
   const longPressFiredRef = useRef(false);
   const interactionLogRef = useRef([]);
-  const sessionStartRef = useRef(new Date());
 
-  const handleWobbleEvaluate = async (modeOverride, domainOverride) => {
-    const activeMode = typeof modeOverride === 'string' ? modeOverride : wobbleMode;
-    const activeDomain = typeof domainOverride === 'string' ? domainOverride : wobbleDomain;
-    setWobbleLoading(true);
-    setIsWobbleModalOpen(true);
-    setWobbleResult(null);
-
-    const allFaceTexts = faceKeys.reduce((acc, key, i) => {
-      acc[key] = (faceTexts[i] || '').trim();
-      return acc;
-    }, {});
-
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/wobble-evaluate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ faceTexts: allFaceTexts, mode: activeMode, cosmos: activeDomain })
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Server error');
-      setWobbleResult(data);
-    } catch (err) {
-      console.error('Wobble evaluation failed:', err);
-      setWobbleResult({ _error: err.message });
-    } finally {
-      setWobbleLoading(false);
-    }
-  };
 
   // The server's own reason when it refuses (for example the faces lock after the first Spin), else the fallback.
   const reasonOf = async (response, fallback) => (await response.json().catch(() => ({}))).error || fallback;
@@ -631,8 +568,11 @@ const Cosmos = () => {
     }
   };
 
-  const handleRunTokenEval = async () => {
+  // The shared simulation's evaluation; the result window's mode and domain controls run it again with their choice.
+  const handleRunTokenEval = async (modeOverride, domainOverride) => {
     if (!tokenSimData) return;
+    const activeMode = typeof modeOverride === 'string' ? modeOverride : wobbleMode;
+    const activeDomain = typeof domainOverride === 'string' ? domainOverride : wobbleDomain;
     setWobbleLoading(true);
     setWobbleResult(null);
     setIsWobbleModalOpen(true);
@@ -640,7 +580,7 @@ const Cosmos = () => {
       const res = await fetch(`${API_BASE_URL}/api/wobble-evaluate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ faceTexts: tokenSimData.face_texts, mode: wobbleMode, cosmos: wobbleDomain }),
+        body: JSON.stringify({ faceTexts: tokenSimData.face_texts, mode: activeMode, cosmos: activeDomain }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Server error');
@@ -659,9 +599,6 @@ const Cosmos = () => {
   }, [selectedFaceIndex, faceTexts]);
 
   useEffect(() => {
-    setValidationResult(null);
-    setValidationError("");
-    setIsValidationModalOpen(false);
     setHoveredQuadrant(null);
   }, [selectedFaceIndex]);
 
@@ -679,29 +616,6 @@ const Cosmos = () => {
   const spinBlockedReason = `Still empty: ${missingFaces.map(f => t(`cube_faces.${f}`) + '?').join(', ')}. Write at least 5 words or attach a file in every face before the Spin.`;
   // After the first Spin (the draft has a skit or a narrative) the faces and Speech Acts are read-only; the server refuses changes too.
   const facesLocked = !!cycle1Draft.hasDraft;
-  const FACES = faceKeys.map((key, i) => ({
-    key,
-    label: t(`cube_faces.${key}`).toUpperCase() + "?",
-    oppLabel: t(`cube_faces.${faceKeys[i % 2 === 0 ? i + 1 : i - 1]}`).toUpperCase() + "?",
-  }));
-
-  const getStatusLabel = (status) => {
-    switch (status) {
-      case "pass":
-        return "Good";
-      case "warn":
-        return "Needs work";
-      case "fail":
-        return "Problem";
-      case "needs_review":
-        return "Review needed";
-      case "revise":
-        return "Revise";
-      default:
-        return "Check";
-    }
-  };
-
   // Three.js refs
   const frontMeshesRef = useRef([]);
   const rendererRef = useRef(null);
@@ -776,7 +690,6 @@ const Cosmos = () => {
     }
   };
 
-  const toggleDITextBox = () => setIsDITextBoxVisible((v) => !v);
   useEffect(() => { setIsDITextBoxVisible(true); }, []);
 
   useEffect(() => {
@@ -1183,26 +1096,6 @@ const Cosmos = () => {
   }, [t]);
 
   // ─── ECS SECTOR ACTIONS ──────────────────────────────────────────────────────
-  const SMETA = [
-    {
-      title: "Long description — Corpus Dimension",
-      sub: (f) => `Read-only genre/corpus description — ${f.label}`,
-      prompt: (f) =>
-        `You are a scholarly ECS (Epistemic Coordinate System) assistant. For the 5W1H dimension "${f.label}", write a LONG, authoritative, read-only corpus/genre description (3 paragraphs). Explain its epistemic character, which traditions of inquiry it belongs to, and how it relates to its oppositional counterpart "${f.oppLabel}". Academic tone.`,
-    },
-    {
-      title: "Brief description — Questions Dimension",
-      sub: (f) => `Read-only simple-page summary — ${f.label}`,
-      prompt: (f) =>
-        `ECS assistant. For the 5W1H dimension "${f.label}", write a BRIEF (2–3 sentences) read-only summary of how this question-dimension is understood in this ECS. Emphasize its distinctive epistemic character vs. "${f.oppLabel}".`,
-    },
-    {
-      title: "Consistency check — AI-aided",
-      sub: (f) => `Internal + external consistency — ${f.label} vs ${f.oppLabel}`,
-      prompt: (f) =>
-        `ECS consistency analyst. For dimension "${f.label}": (a) what internal contradictions should be flagged in its long and short descriptions? (b) is it externally consistent with its oppositional counterpart "${f.oppLabel}" — are they properly distinguished (e.g. instrumental vs. teleological)? Give 3 concrete questions an editor should ask.`,
-    },
-  ];
 
   const handleClearConfirm = async () => {
     setShowClearConfirm(false);
@@ -1220,46 +1113,8 @@ const Cosmos = () => {
     try { if (getWorkspaceIdentity().authMode !== 'shibboleth') sessionStorage.setItem(`ecs_interaction_log:${getWorkspaceIdentity().userId}:${getRecordingContext()}`, JSON.stringify(interactionLogRef.current)); } catch {}
   };
 
-  const handleSector = async (n) => {
-    if (n === 4) {
-      // Reset & reactivate
-      setSelectedFaceIndex(null);
-      setIsDITextBoxVisible(true);
-      cancelFaceAnimRef.current?.();
-      autoSpinRef.current = true;
-      const faceLabels = faceKeys.map((k) => t(`cube_faces.${k}`).toUpperCase() + "?");
-      frontMeshesRef.current.forEach((m, i) => {
-        const old = m.material.map;
-        m.material.map = makeFaceTex(faceLabels[i], false, false);
-        m.material.opacity = 0.82;
-        m.material.needsUpdate = true;
-        if (old && old !== m.material.map) old.dispose();
-      });
-      return;
-    }
-    if (selectedFaceIndex === null) return;
 
-    const f = FACES[selectedFaceIndex];
-    const meta = SMETA[n - 1];
-    setSectorModalTitle(meta.title);
-    setSectorModalSub(meta.sub(f));
-    setSectorModalBody("Generating response…");
-    setIsSectorModalOpen(true);
-
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/anthropic`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: meta.prompt(f) }),
-      });
-      const data = await res.json();
-      setSectorModalBody(data.text || "No response received.");
-    } catch (err) {
-      setSectorModalBody("Error: " + err.message);
-    }
-  };
-
-  // ─── STANDARD HANDLERS (matching CubicLevel) ─────────────────────────────────
+  // ─── STANDARD HANDLERS ─────────────────────────────────
   const saveCycle1Preparation = async () => {
     if (facesLocked) return;   // nothing on the faces can change after the first Spin
     const pending = { ...pendingAnswersRef.current };
@@ -1314,8 +1169,6 @@ const Cosmos = () => {
     fetchSavedData(userId);
     balanceRefreshRef.current();
     setInputText("");
-    setValidationResult(null);
-    setValidationError("");
     setSelectedFaceIndex(null);
     setIsDITextBoxVisible(true);
     cancelFaceAnimRef.current?.();
@@ -1390,48 +1243,8 @@ const Cosmos = () => {
     }
   };
 
-  const handleValidateFace = async () => {
-    if (selectedFaceIndex === null) return;
-
-    const selectedFace = faceKeys[selectedFaceIndex];
-    const draftFaceTexts = faceKeys.reduce((acc, key, index) => {
-      acc[key] = index === selectedFaceIndex ? (inputText || "").trim() : (faceTexts[index] || "").trim();
-      return acc;
-    }, {});
-
-    setIsValidationModalOpen(true);
-    setValidationLoading(true);
-    setValidationError("");
-
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/face-validation`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          selectedFace,
-          faceTexts: draftFaceTexts,
-        }),
-      });
-
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || "Validation failed.");
-      }
-
-      setValidationResult(data);
-    } catch (err) {
-      console.error("Face validation failed:", err);
-      setValidationError(err.message || "Validation failed.");
-      setValidationResult(null);
-    } finally {
-      setValidationLoading(false);
-    }
-  };
 
   const formatText = (command) => {
-    const textarea = document.getElementById("tet-text-area");
-    const start = textarea.selectionStart;
-    const textBefore = inputText.substring(0, start);
     const lines = inputText.split("\n");
     const lineIndex = lines.length - 1;
     let newText = inputText;
@@ -2203,8 +2016,6 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
                 setInputText(text);
                 pendingAnswersRef.current[faceKeys[selectedFaceIndex]] = text;
                 setFaceTexts(current => ({ ...current, [selectedFaceIndex]: text }));
-                setValidationResult(null);
-                setValidationError("");
               }}
               onKeyDown={handleKeyDown}
               placeholder={t("placeholder_t")}
@@ -2235,85 +2046,8 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
         </div>
       )}
 
-      {isValidationModalOpen && (
-        <div className="tet-validation-modal-overlay">
-          <div className="tet-validation-modal">
-            <button
-              className="close-button"
-              onClick={() => setIsValidationModalOpen(false)}
-              disabled={validationLoading}
-            >
-              X
-            </button>
-            <div className="tet-validation-head">
-              <div>
-                <h3>{t("validation_title")}</h3>
-                <p>{t("validation_subtitle")}</p>
-              </div>
-            </div>
-
-            {validationLoading && <div className="tet-validation-loading">{t("validation_loading")}</div>}
-            {validationError && <div className="tet-validation-error">{validationError}</div>}
-
-            {validationResult && (
-              <div className="tet-validation-body">
-                <div className={`tet-validation-badge is-${validationResult.overallStatus || "warn"}`}>
-                  {t("validation_overall")} {getStatusLabel(validationResult.overallStatus)}
-                </div>
-
-                <div className="tet-validation-grid">
-                  <div className="tet-validation-card">
-                    <span className={`tet-validation-pill is-${validationResult.length?.status || "warn"}`}>
-                      {t("validation_length")} {getStatusLabel(validationResult.length?.status)}
-                    </span>
-                    <p>{validationResult.length?.message}</p>
-                    <small>
-                      {t("validation_word_count", { words: validationResult.length?.wordCount || 0, chars: validationResult.length?.charCount || 0 })}
-                    </small>
-                  </div>
-
-                  <div className="tet-validation-card">
-                    <span className={`tet-validation-pill is-${validationResult.validity?.status || "warn"}`}>
-                      {t("validation_validity")} {getStatusLabel(validationResult.validity?.status)}
-                    </span>
-                    <p>{validationResult.validity?.reason}</p>
-                  </div>
-
-                  <div className="tet-validation-card">
-                    <span className={`tet-validation-pill is-${validationResult.correctness?.status || "warn"}`}>
-                      {t("validation_consistency")} {getStatusLabel(validationResult.correctness?.status)}
-                    </span>
-                    <p>{validationResult.correctness?.reason}</p>
-                  </div>
-                </div>
-
-                {Array.isArray(validationResult.suggestions) && validationResult.suggestions.length > 0 && (
-                  <div className="tet-validation-suggestions">
-                    <strong>{t("validation_suggestions")}</strong>
-                    <ul>
-                      {validationResult.suggestions.map((suggestion, index) => (
-                        <li key={`${suggestion}-${index}`}>{suggestion}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
 
       {/* ECS Sector Modal */}
-      {isSectorModalOpen && (
-        <div className="ci-modal-overlay">
-          <div className="ci-modal-content">
-            <button className="close-button" onClick={() => setIsSectorModalOpen(false)}>X</button>
-            <h3 className="ci-modal-face-label">{sectorModalTitle}</h3>
-            <p className="tet-modal-sub">{sectorModalSub}</p>
-            <div className="tet-modal-body">{sectorModalBody}</div>
-          </div>
-        </div>
-      )}
 
       {/* AI Locked Modal */}
       {isAILockedModalOpen && (
@@ -2786,7 +2520,7 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
                   key={m}
                   className={`tet-mode-btn${wobbleMode === m ? ' tet-mode-btn--active' : ''}`}
                   disabled={wobbleLoading}
-                  onClick={() => { setWobbleMode(m); handleWobbleEvaluate(m); }}
+                  onClick={() => { setWobbleMode(m); handleRunTokenEval(m); }}
                 >
                   {t(`mode_${m}`)}
                 </button>
@@ -2799,7 +2533,7 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
               <select
                 value={wobbleDomain}
                 disabled={wobbleLoading}
-                onChange={(e) => { setWobbleDomain(e.target.value); handleWobbleEvaluate(wobbleMode, e.target.value); }}
+                onChange={(e) => { setWobbleDomain(e.target.value); handleRunTokenEval(wobbleMode, e.target.value); }}
                 style={{
                   fontSize: '0.82em',
                   border: '1.5px solid #dde3ee',
@@ -2937,40 +2671,6 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
       )}
 
       <div className="ecs-workflow-tools" role="group" aria-label="Worksheet and skit actions">
-      {/* AI Button — runs wobble evaluation */}
-      <button
-        className="tet-ai-button tet-ai-button--icon"
-        onClick={handleWobbleEvaluate}
-        disabled={wobbleLoading}
-        aria-label={t("evaluate_tooltip")} title={t("evaluate_tooltip")}
-      >
-        {wobbleLoading ? (
-          <span style={{ fontSize: '0.85rem', fontWeight: 700 }}>...</span>
-        ) : (
-          <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ width: '38px', height: '38px' }}>
-            {/* clipboard body */}
-            <rect x="10" y="10" width="38" height="46" rx="4" ry="4" stroke="#222" strokeWidth="3.2" fill="white"/>
-            {/* clipboard clip */}
-            <rect x="22" y="6" width="14" height="8" rx="3" ry="3" stroke="#222" strokeWidth="3" fill="white"/>
-            {/* check 1 */}
-            <polyline points="16,22 19,26 25,19" stroke="#222" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"/>
-            {/* line 1 */}
-            <line x1="28" y1="22" x2="42" y2="22" stroke="#222" strokeWidth="2.8" strokeLinecap="round"/>
-            {/* check 2 */}
-            <polyline points="16,32 19,36 25,29" stroke="#222" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"/>
-            {/* line 2 */}
-            <line x1="28" y1="32" x2="42" y2="32" stroke="#222" strokeWidth="2.8" strokeLinecap="round"/>
-            {/* check 3 */}
-            <polyline points="16,42 19,46 25,39" stroke="#222" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"/>
-            {/* line 3 */}
-            <line x1="28" y1="42" x2="42" y2="42" stroke="#222" strokeWidth="2.8" strokeLinecap="round"/>
-            {/* badge circle */}
-            <circle cx="49" cy="49" r="12" fill="white" stroke="#222" strokeWidth="3"/>
-            {/* badge check */}
-            <polyline points="43,49 47,53 55,44" stroke="#222" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>
-          </svg>
-        )}
-      </button>
 
       {/* Existing atom button — Cycle 1 Spin */}
       <button

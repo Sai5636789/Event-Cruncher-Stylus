@@ -5,10 +5,7 @@ import App from './App';
 // Sign-in is exercised against the real server; here it only needs to wrap the page.
 jest.mock('./WorkspaceAccess', () => ({ children }) => <div data-testid="signed-in-gate">{children}</div>);
 jest.mock('./DisplayPage', () => () => <p>display page</p>);
-jest.mock('./levels/BinaryLevel', () => () => <p>binary level</p>);
-jest.mock('./levels/TetrahedralLevel', () => () => <p>tetrahedral level</p>);
 jest.mock('./levels/Cosmos', () => () => <p>cosmos level</p>);
-jest.mock('./levels/CubicLevel', () => () => <p>cubic level</p>);
 jest.mock('./project/UnderTheHood', () => () => <p>admin dashboard</p>);
 
 test('the root URL shows the True Digital Poiesis landing page', () => {

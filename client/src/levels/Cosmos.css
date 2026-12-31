@@ -1,4 +1,4 @@
-/* ─── DEFAULT FORMATTING (matches CubicLevel) ─────────────────────────────── */
+/* ─── DEFAULT FORMATTING ─────────────────────────────── */
 * {
   margin: 0;
   padding: 0;
@@ -10,7 +10,6 @@ html, body {
   height: 100%;
   overflow: hidden;
 }
-
 
 /* ─── TETRAHEDRAL LEVEL LAYOUT ────────────────────────────────────────────── */
 .tetrahedral-level {
@@ -30,21 +29,6 @@ html, body {
   background: transparent;
 }
 
-.tetrahedral-level-title {
-  text-align: center;
-  font-size: clamp(32px, 7vw, 60px);
-  margin: 0;
-  padding: 20px 0;
-  width: 100%;
-  position: absolute;
-  top: 50px;
-  left: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Courier New", monospace;
-  letter-spacing: 0.08em;
-  color: #0a0a0a;
-}
-
-
 /* ─── FACE LABEL ──────────────────────────────────────────────────────────── */
 .face-label {
   font-size: 1.5rem;
@@ -56,8 +40,7 @@ html, body {
   top: -10px;
 }
 
-
-/* ─── TEXT INPUT OVERLAY (right panel — same as CubicLevel) ───────────────── */
+/* ─── TEXT INPUT OVERLAY (right panel) ───────────────── */
 .tetrahedral-level .text-input-overlay {
   position: absolute;
   right: 10%;
@@ -71,62 +54,6 @@ html, body {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-}
-
-.tetrahedral-level .ecs-speech-acts-preview {
-  width: 100%;
-  margin: 0 0 12px;
-  padding: 12px 14px;
-  border: 1px solid #d6d0c4;
-  border-top: 3px solid #a62c2b;
-  border-radius: 2px;
-  background: #fbfaf7;
-  color: #25221d;
-  text-align: left;
-}
-
-.tetrahedral-level .ecs-speech-acts-preview:hover,
-.tetrahedral-level .ecs-speech-acts-preview:focus-visible {
-  background: #f3eee4;
-  color: #25221d;
-  outline: 2px solid #a62c2b;
-  outline-offset: 2px;
-}
-
-.ecs-speech-acts-preview-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-  color: #7e211f;
-  font-size: 0.78rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.ecs-speech-acts-link-icon {
-  font-size: 1rem;
-}
-
-.ecs-speech-acts-lines {
-  max-height: 150px;
-  margin: 0;
-  padding-left: 28px;
-  overflow-y: auto;
-  font-size: 0.88rem;
-  line-height: 1.45;
-}
-
-.ecs-speech-acts-lines li + li {
-  margin-top: 5px;
-}
-
-.ecs-speech-acts-empty {
-  display: block;
-  color: #615b50;
-  font-size: 0.86rem;
-  line-height: 1.4;
 }
 
 .text-input-overlay textarea {
@@ -189,51 +116,6 @@ html, body {
   background-color: #0056b3;
 }
 
-
-/* ─── ECS SECTOR GRID ─────────────────────────────────────────────────────── */
-.tet-sector-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 5px;
-  margin-bottom: 10px;
-}
-
-.tet-sector-btn {
-  background: #f0cc5a !important;
-  border: 2px solid #c9a227 !important;
-  border-radius: 8px;
-  padding: 7px 6px;
-  cursor: pointer;
-  font-family: inherit;
-  text-align: left;
-  transition: background 0.15s, border-color 0.15s;
-  display: flex;
-  flex-direction: column;
-  color: rgba(40, 28, 5, 0.95) !important;
-}
-
-.tet-sector-btn:hover {
-  background: #e0bc48 !important;
-  border-color: #b8911f !important;
-  color: rgba(40, 28, 5, 1) !important;
-}
-
-.tet-s-num {
-  font-size: 10px;
-  font-weight: 500;
-  color: rgba(40, 28, 5, 0.75);
-  display: block;
-  margin-bottom: 2px;
-}
-
-.tet-s-lbl {
-  font-size: 11px;
-  color: rgba(40, 28, 5, 0.95);
-  display: block;
-  line-height: 1.3;
-}
-
-
 /* ─── TEXT AREA CONTAINER ─────────────────────────────────────────────────── */
 .text-area-container {
   position: relative;
@@ -250,26 +132,6 @@ html, body {
   background: #efefef;
 }
 
-.tet-validation-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.tet-validation-head h3 {
-  margin: 0;
-  color: #15233d;
-  font-size: 1rem;
-}
-
-.tet-validation-head p {
-  margin: 4px 0 0;
-  color: #4b5563;
-  font-size: 0.88rem;
-  line-height: 1.4;
-}
-
 .tet-validation-error {
   margin-top: 10px;
   color: #b42318;
@@ -282,12 +144,7 @@ html, body {
   font-size: 0.95rem;
 }
 
-.tet-validation-body {
-  margin-top: 12px;
-}
-
-.tet-validation-badge,
-.tet-validation-pill {
+.tet-validation-badge {
   display: inline-flex;
   align-items: center;
   border-radius: 999px;
@@ -340,23 +197,6 @@ html, body {
 .tet-validation-suggestions li {
   margin-bottom: 4px;
   line-height: 1.4;
-}
-
-.is-pass {
-  background: #dcfae6;
-  color: #166534;
-}
-
-.is-warn,
-.is-needs_review {
-  background: #fef3c7;
-  color: #92400e;
-}
-
-.is-fail,
-.is-revise {
-  background: #fee2e2;
-  color: #991b1b;
 }
 
 .tet-validation-modal-overlay {
@@ -452,7 +292,6 @@ html, body {
   cursor: not-allowed;
 }
 
-
 .textarea-bullet-btn {
   position: absolute;
   top: 8px;
@@ -503,7 +342,6 @@ html, body {
   background: #fffaed !important;
 }
 
-
 /* ─── FILE LIST ───────────────────────────────────────────────────────────── */
 .file-list {
   position: absolute;
@@ -550,7 +388,6 @@ html, body {
   background: #cc0000 !important;
 }
 
-
 /* ─── BUTTON CONTAINER ────────────────────────────────────────────────────── */
 .button-container {
   display: flex;
@@ -562,44 +399,6 @@ html, body {
   margin-top: 8px;
   flex-shrink: 0;
 }
-
-.action-buttons {
-  display: flex;
-  gap: 10px;
-  margin-left: auto;
-}
-
-
-/* ─── BULLET BUTTON ───────────────────────────────────────────────────────── */
-.bullet-button {
-  background-color: #f5f7f6 !important;
-  border: 1px solid #f5f7f6 !important;
-  border-radius: 4px;
-  padding: 0 !important;
-  cursor: pointer;
-  display: flex !important;
-  justify-content: center;
-  align-items: center;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-  flex-shrink: 0;
-  align-self: center;
-  width: 45px;
-  height: 45px;
-  overflow: hidden;
-}
-
-.bullet-button:hover {
-  background-color: #f5f7f6;
-  border-color: #bbb;
-  box-shadow: 0 10px 12px rgba(0, 0, 0, 0.2);
-}
-
-.bullet-image {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
 
 /* ─── UPLOAD BUTTON ───────────────────────────────────────────────────────── */
 .upload-button {
@@ -621,7 +420,6 @@ html, body {
   background-color: #f1f4f9 !important;
 }
 
-
 /* ─── SAVE BUTTON ─────────────────────────────────────────────────────────── */
 .save-button {
   background-color: #3d5a96 !important;
@@ -640,7 +438,6 @@ html, body {
 .save-button:hover {
   background-color: #1e2f52 !important;
 }
-
 
 /* ─── XLSX BUTTON ─────────────────────────────────────────────────────────── */
 .xlsx-button {
@@ -667,8 +464,6 @@ html, body {
 .xlsx-button:hover {
   transform: translateY(-3px);
 }
-
-
 
 /* ─── CLEAR (TRASHCAN) BUTTON ────────────────────────────────────────────────────────── */
 .tet-clear-button {
@@ -767,7 +562,6 @@ html, body {
   background: #2b2b2b !important;
 }
 
-
 /* ─── DOWNLOAD BUTTON ─────────────────────────────────────────────────────── */
 .download-button {
   background: white !important;
@@ -789,7 +583,6 @@ html, body {
 .download-button:hover {
   transform: translateY(-3px);
 }
-
 
 /* ─── SPREADSHEET MODAL ───────────────────────────────────────────────────── */
 .ssh-modal-overlay {
@@ -862,24 +655,6 @@ html, body {
   position: relative;
 }
 
-
-/* ─── ECS SECTOR MODAL BODY ───────────────────────────────────────────────── */
-.tet-modal-sub {
-  font-size: 11px;
-  color: #666;
-  margin-bottom: 14px;
-  text-align: center;
-}
-
-.tet-modal-body {
-  font-size: 13px;
-  color: #111;
-  line-height: 1.7;
-  white-space: pre-wrap;
-  text-align: left;
-}
-
-
 /* ─── QUADRANT HOVER TOOLTIP ──────────────────────────────────────────────── */
 .tet-quadrant-tooltip {
   position: fixed;
@@ -930,7 +705,6 @@ html, body {
   padding: 1px 5px;
 }
 
-
 /* ─── DEFAULT INSTRUCTIONS TEXTBOX ───────────────────────────────────────── */
 .tetrahedral-level .di-textbox {
   width: 100%;
@@ -946,15 +720,6 @@ html, body {
   resize: none;
   box-sizing: border-box;
 }
-
-.ecs-speech-acts-table-scroll { max-height: 190px; overflow: auto; }
-.ecs-speech-acts-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
-.ecs-speech-acts-table th, .ecs-speech-acts-table td {
-  border: 1px solid #d6d0c4; padding: 7px 9px; text-align: left;
-  vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere;
-}
-.ecs-speech-acts-table th { background: #f3eee4; position: sticky; top: 0; }
-.ecs-speech-acts-caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 /* The original worksheet tools share one responsive row. */
 .ecs-workflow-tools {
@@ -1008,3 +773,11 @@ html, body {
 /* The student's balance, under the top of the object: it sets how much the object nods. */
 .cosmos-balance { position: absolute; left: 0; top: 64px; width: 50%; margin: 0; padding: 0 24px; box-sizing: border-box; text-align: center; font-size: 14px; color: #485e69; pointer-events: none; z-index: 2; }
 .cosmos-balance-nod { color: #a0522d; }
+
+/* Carried over from the removed CubicLevel.css, which used to load after this file and set these. */
+.button-container { align-items: flex-end; justify-content: flex-end; gap: 10px; }
+.save-button { padding: 9px 16px !important; }
+.di-textbox { box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.1); }
+.file-item { background-color: #f8f9fa; border: 1px solid #ccc; }
+.file-item span { color: black; }
+.di-textbox:focus { outline: none; border-color: #007bff; background-color: #fff; }

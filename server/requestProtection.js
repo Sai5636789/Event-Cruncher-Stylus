@@ -1,5 +1,5 @@
 const { createHash } = require('node:crypto');
-const AI_PATHS = ['/api/face-validation', '/api/wobble-evaluate', '/api/generate-video', '/api/simulate', '/api/anthropic'];
+const AI_PATHS = ['/api/wobble-evaluate', '/api/generate-video', '/api/simulate', '/api/anthropic'];
 const { createFairQueue, QueueWait } = require('./fairQueue');
 // Sized for a class of about 100 students working at the same time; every value can be changed with ECS_LIMIT_<NAME>
 // (for example ECS_LIMIT_AI_COURSE_DAY=5000). Four kinds of work, each with its own budget and its own line:

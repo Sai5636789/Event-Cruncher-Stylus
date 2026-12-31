@@ -11,3 +11,6 @@ code {
   font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
     monospace;
 }
+
+/* Carried over from the removed Root.css: the spacing under page headings. */
+h1 { z-index: 10; margin-bottom: 20px; }

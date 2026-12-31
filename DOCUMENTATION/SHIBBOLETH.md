@@ -214,7 +214,7 @@ or fix unrelated dependency/upload-limit findings.
 
 ## AI and upload resource protection
 
-All five student AI endpoints (`face-validation`, `wobble-evaluate`,
+All four student AI endpoints (`wobble-evaluate`,
 `generate-video`, `simulate`, and `anthropic`) now require the same authenticated
 workspace as worksheet/recording requests. Authentication runs before multipart
 parsing and before any provider call. Development sign-in is a local-development

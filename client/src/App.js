@@ -6,11 +6,7 @@ import SpeechActsImport from './speechActs/SpeechActsImport';
 import DisplayPage from './DisplayPage';
 import WorkspaceAccess from './WorkspaceAccess';
 import LandingPage from './LandingPage';
-import Root from './Root';
-import BinaryLevel from './levels/BinaryLevel';
-import TetrahedralLevel from './levels/TetrahedralLevel';
 import Cosmos from './levels/Cosmos';
-import CubicLevel from './levels/CubicLevel';
 import UnderTheHood from './project/UnderTheHood';
 import './App.css';
 import './i18n';
@@ -60,11 +56,7 @@ function App() {
   element={<WorkspaceRedirect />}
 />
           <Route path="/create-account" element={<WorkspaceRedirect />} />
-          <Route path="/root" element={<WorkspaceAccess><Root /></WorkspaceAccess>} />
-          <Route path="/levels/BinaryLevel" element={<WorkspaceAccess><BinaryLevel /></WorkspaceAccess>} />
-          <Route path="/levels/TetrahedralLevel" element={<WorkspaceAccess><TetrahedralLevel /></WorkspaceAccess>} />
           <Route path="/levels/cosmos" element={<WorkspaceAccess><Cosmos /></WorkspaceAccess>} />
-          <Route path="/levels/CubicLevel" element={<WorkspaceAccess><CubicLevel /></WorkspaceAccess>} />
           {/* End Routes */}
         </Routes>
       </div>

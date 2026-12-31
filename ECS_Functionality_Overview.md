@@ -167,7 +167,7 @@ Generates a written, narrative-form analysis of the 5W1H content:
 
 An AI-powered analysis of how internally consistent and well-balanced the 5W1H entries are:
 
-- Triggered via the **AI Evaluation** button or from the Consistency Evaluator action on a shared link.
+- Triggered from the Consistency Evaluator action on a shared link.
 - **Mode selector**: Three evaluation styles:
   - **Direct** — straightforward consistency feedback
   - **Clues** — hints and leading questions
@@ -225,47 +225,11 @@ The menu is consistent across all pages and provides global navigation from any 
 
 ---
 
-## 19. ECS Sector Analysis (5W1H LLM Processor)
-
-The fourth quadrant (Q4) of the Cosmos face view exposes an AI-driven analysis panel for each face. Clicking it opens an **ECS Sector Modal**:
-
-- **Title and sub-label**: Identifies the face and dimension being analyzed.
-- **AI response**: Sends a structured prompt to the Anthropic API and streams the response into the modal body, rendered with inline markdown (bold, italic).
-- **Consistency questions**: For each face, the AI is asked to identify internal contradictions within that face's descriptions and evaluate external consistency with its oppositional counterpart (e.g., Why vs. How, Who vs. What).
-- **Editor prompts**: The response includes concrete questions an editor should consider.
-
----
-
-## 20. Validation Modal
-
-An AI-powered content validation check available on the Tetrahedral Level and Cosmos:
-
-- Checks each face for:
-  - **Length** (word/character count adequacy)
-  - **Validity** (whether the content meaningfully answers the face's question)
-  - **Consistency** (cross-face coherence)
-  - **Suggestions** (specific improvement recommendations)
-- Results are displayed as color-coded status badges per face in a card grid.
-
----
-
-## 21. Criteria Instructions (CI Modal)
-
-An admin-only feature for setting per-face guidance visible to all users:
-
-- **Admin view**: An editable modal (CI button) where the admin types instructions for each face.
-- **User view**: The same modal in read-only mode shows the admin's instructions.
-- Stored in the `criteria` database table.
-- Accessible from the toolbar on CubicLevel and TetrahedralLevel pages.
-
----
-
 ## 22. 3D Interactive Cube / Octahedron Visualization
 
-The central UI element across all level pages:
+The central UI element of the ECS page:
 
-- **Cosmos / Tetrahedral**: An octahedron with six cube faces embedded at its vertices, orbiting faces, and a halo wireframe. Supports drag-to-rotate, pinch-zoom, scroll-wheel zoom, and auto-spin when idle.
-- **CubicLevel**: A standard six-face cube with OrbitControls, raycasting-based face selection, and smooth camera tweening to center the selected face.
+- **Cosmos**: An octahedron with six cube faces embedded at its vertices, orbiting faces, and a halo wireframe. Supports drag-to-rotate, pinch-zoom, scroll-wheel zoom, and auto-spin when idle.
 - **Face selection**: Clicking a face highlights it with a gold/amber border texture, centers the camera on it, and activates the editing quadrants.
 - **Dynamic textures**: Face labels are rendered to canvas textures and regenerated when the language changes.
 - **Opacity management**: Faces adjust opacity based on their angle to the camera so rear faces fade out gracefully.
