@@ -20,7 +20,7 @@ const DB = `ecsdb_narr_${process.pid}`;
 const conn = { host: process.env.MYSQL_HOST || '127.0.0.1', user: process.env.MYSQL_USER || 'root', password: process.env.MYSQL_PASSWORD || 'mysql' };
 const TAB = randomUUID(), TAB2 = randomUUID();
 let admin, db, server, base, storage, alice, other;
-let courseType = 1, engineCalls = 0, drawCalls = 0, failNextDraw = false, shortDrafts = 0, asked = [];
+let courseType = 1, courseId = '22222222-2222-4222-8222-222222222222', engineCalls = 0, drawCalls = 0, failNextDraw = false, shortDrafts = 0, asked = [];
 
 const sentence = n => `Hans wohnt seit einem Jahr in Gainesville und studiert Deutsch an der Universität. Heute trifft er seine Freunde im Park, und sie sprechen über das Wochenende ${n}.`;
 // About 115 words, so a three-section story of six paragraphs has the 600 words a narrative needs.
@@ -59,7 +59,7 @@ before(async () => {
     installNarrative(app, db, {
         authenticate, storageRoot: storage,
         loadSettings: async () => ({ settings: { criteria: {}, vocabulary: [], adminInstructions: '' }, revision: 1 }),
-        assignmentFor: async () => ({ settings: { simulationType: courseType } }),
+        assignmentFor: async () => ({ id: courseId, settings: { simulationType: courseType } }),
         // Like the skit's: the worksheets, plus a copy of the student's own picture for this version.
         collectInputs: async () => {
             studentPicture = randomUUID() + '.png';
@@ -90,6 +90,13 @@ test('a narrative: Spin, edit, approve, pictures then Word and PDF, downloads, v
     let r = await post('/api/narrative/spin', { requestId: randomUUID() });
     assert.equal(r.status, 403); assert.equal(r.body.code, 'OUTPUT_OFF');
     courseType = 1;
+    // A draft with no course: no narrative Spin, and Engine 1 is not asked.
+    courseId = null;
+    const callsBefore = engineCalls;
+    r = await post('/api/narrative/spin', { requestId: randomUUID() });
+    assert.equal(r.status, 409); assert.equal(r.body.code, 'NO_COURSE'); assert.match(r.body.error, /Choose your course/);
+    assert.equal(engineCalls, callsBefore);
+    courseId = '22222222-2222-4222-8222-222222222222';
     assert.equal((await post('/api/narrative/spin', { requestId: 'nope' })).status, 400);
     r = await get('/api/narrative/current');
     assert.equal(r.body.project, null); assert.equal(r.body.outputs.type, 1);

@@ -175,6 +175,7 @@ function installNarrative(app, db, { authenticate, loadSettings, protection, ass
 
     app.post('/api/narrative/spin', ...(protection?.ai || []), route(async (req, res) => {
         const key = req.body?.requestId; if (!UUID.test(key || '')) problem(400, 'Spin needs a valid request ID.');
+        if (assignmentFor && !(await assignmentFor(req.workspaceUser, req.recordingContext)).id) problem(409, 'Choose your course (top right) before the Spin.', 'NO_COURSE');
         if ((await outputsFor(req)).type !== 1) problem(403, 'This course makes a PowerPoint and MP4 skit, not a narrative.', 'OUTPUT_OFF');
         let p = await current(req), created = false;
         // The same request again (the browser retried after a lost answer): the narrative it already made.

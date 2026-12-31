@@ -612,8 +612,10 @@ const Cosmos = () => {
     return (text || '').trim().split(/\s+/).filter(Boolean).length >= 5;
   };
   const missingFaces = faceKeys.filter(face => !filledFace(face));
-  const spinReady = cycle1Draft.hasDraft || missingFaces.length === 0;
-  const spinBlockedReason = `Still empty: ${missingFaces.map(f => t(`cube_faces.${f}`) + '?').join(', ')}. Write at least 5 words or attach a file in every face before the Spin.`;
+  // No Spin in a draft with no course: it has no criteria or material to work from (the server refuses it too).
+  const spinReady = !cycle1Draft.noCourse && (cycle1Draft.hasDraft || missingFaces.length === 0);
+  const spinBlockedReason = cycle1Draft.noCourse ? 'Choose your course (top right) before the Spin.'
+    : `Still empty: ${missingFaces.map(f => t(`cube_faces.${f}`) + '?').join(', ')}. Write at least 5 words or attach a file in every face before the Spin.`;
   // After the first Spin (the draft has a skit or a narrative) the faces and Speech Acts are read-only; the server refuses changes too.
   const facesLocked = !!cycle1Draft.hasDraft;
   // Three.js refs
@@ -2679,8 +2681,8 @@ Return only the short description text for the "${aiShortDescFace}" face, no pre
         disabled={cycle1Busy || cycle1Draft.running || !spinReady}
         aria-label={cycle1Draft.narrative ? "Spin — narrative workspace" : "Spin — skit workspace"}
         title={!spinReady ? spinBlockedReason : cycle1Draft.narrative
-          ? (cycle1Draft.hasDraft ? "Spin — open your saved narrative and its Word and PDF files" : "Spin — save worksheets and write a German narrative with pictures")
-          : cycle1Draft.hasDraft ? "Spin — open your saved skit, audio and review" : "Spin — save worksheets and generate a German skit"}
+          ? (cycle1Draft.hasDraft ? "Spin — open your saved narrative and its Word and PDF files" : "Spin — save worksheets and write a narrative with pictures")
+          : cycle1Draft.hasDraft ? "Spin — open your saved skit, audio and review" : "Spin — save worksheets and generate a skit"}
       >
         {cycle1Busy || cycle1Draft.running ? (
           <span style={{ fontSize: '0.85rem', fontWeight: 700 }}>...</span>

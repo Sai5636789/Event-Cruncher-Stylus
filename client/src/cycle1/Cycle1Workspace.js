@@ -55,8 +55,8 @@ const Cycle1Workspace = forwardRef(function Cycle1Workspace({ spinBlocked, befor
   const afterApproval = pptxOn ? ' to make the PowerPoint' : '';
   useEffect(() => {
     if (state?.outputs?.type === 1) return;   // the narrative window reports its own draft
-    onDraftStateChange?.({ hasDraft: !!script, approved: !!script && project?.reviewedVersion === project?.version, running: !!project?.busy, pptx: pptxOn });
-  }, [state?.outputs?.type, script, project?.reviewedVersion, project?.version, project?.busy, pptxOn, onDraftStateChange]);
+    onDraftStateChange?.({ hasDraft: !!script, approved: !!script && project?.reviewedVersion === project?.version, running: !!project?.busy, pptx: pptxOn, noCourse: state?.course === false });
+  }, [state?.outputs?.type, script, project?.reviewedVersion, project?.version, project?.busy, pptxOn, state?.course, onDraftStateChange]);
   useEffect(() => {
     let active = true;
     api('/current').then(current => { if (active) setState(current); }).catch(reason => { if (active) setError(reason.message); });
