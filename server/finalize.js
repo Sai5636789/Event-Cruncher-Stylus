@@ -43,7 +43,7 @@ async function finalOf(db, workspaceId, contextId) {
 const lockedMessage = row => `This draft is final (version ${row.version}). Unlock it to make changes.`;
 
 // Every route that changes a draft. Reading, playing and downloading stay open, and so does stopping draft audio.
-const GUARDED = [/^\/api\/(avdata|avfiles|descfiles|face-descriptions)\//, /^\/api\/speech-acts\/(import|save|transfers)$/, /^\/api\/script\//,
+const GUARDED = [/^\/api\/(avdata|avfiles|descfiles|face-descriptions)\//, /^\/api\/speech-acts\/(import|save|remove|transfers)$/, /^\/api\/script\//,
     /^\/api\/cycle1\/(?!projects\/[^/]+\/audio-stop$)/, /^\/api\/narrative\//, /^\/api\/engine2\//, /^\/api\/entries/,
     /^\/api\/workspace\/(recording|assignment)$/, /^\/api\/tdp\//];
 const guarded = url => GUARDED.some(pattern => pattern.test(url));

@@ -1,4 +1,4 @@
-import { copySpeechActsToEcs, whatWorksheetUrl } from './speechActsTransfer';
+import { copySpeechActsToEcs, removeSpeechActsFromEcs, whatWorksheetUrl } from './speechActsTransfer';
 import { workspaceFetch } from './workspaceSession';
 
 jest.mock('./workspaceSession', () => ({
@@ -41,4 +41,17 @@ test('an empty script is refused before anything is sent', async () => {
 
 test('the draft goes in the query, which survives a trip through the university login', () => {
   expect(whatWorksheetUrl('d1', 'https://x.edu/')).toBe('https://x.edu/levels/cosmos?face=what&draft=d1');
+});
+
+test('a deleted Speech Act is removed from the ECS copy of this draft, by id only', async () => {
+  workspaceFetch.mockResolvedValue({ ok: true, json: async () => ({ removed: 1, left: 0 }) });
+  await expect(removeSpeechActsFromEcs(['act_1'])).resolves.toEqual({ removed: 1, left: 0 });
+  const [url, options] = workspaceFetch.mock.calls[0];
+  expect(url).toBe('https://ecs.example.edu/api/speech-acts/remove');
+  expect(JSON.parse(options.body)).toEqual({ ids: ['act_1'] });
+});
+
+test('after the first Spin the removal says the line is still in ECS', async () => {
+  workspaceFetch.mockResolvedValue({ ok: false, json: async () => ({ code: 'FACES_LOCKED', error: 'locked' }) });
+  await expect(removeSpeechActsFromEcs(['act_1'])).rejects.toThrow(/locked after the first Spin, so this line is still in ECS/);
 });

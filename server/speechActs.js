@@ -145,6 +145,43 @@ function installSpeechActs(app, db, workspaceAuth, speak = require('./cycle1Prov
         } catch (error) { next(error); }
     });
 
+    // A Speech Act deleted in the Recording Space leaves the What? worksheet too (and so the Spin). Only deletions come
+    // through here: an edit reaches ECS when the student copies or saves again. A line ECS never had changes nothing,
+    // so it passes even when the faces are locked; removing the last line removes the copy.
+    const readCopy = async req => {
+        const [rows] = await db.execute('SELECT snapshot FROM recording_tab_previews WHERE workspace_id = ? AND context_id = ?', [req.speechActsUser, req.recordingContext]);
+        const snapshot = rows[0]?.snapshot;
+        return snapshot ? (typeof snapshot === 'string' ? JSON.parse(snapshot) : snapshot) : null;
+    };
+    const removedIds = body => Array.isArray(body?.ids) && body.ids.length && body.ids.length <= 1000 && body.ids.every(identifier) ? new Set(body.ids) : null;
+    const removesNothing = async req => {
+        const ids = removedIds(req.body);
+        if (!ids) return true;
+        await ensureSchema();
+        const copy = await readCopy(req);
+        return !copy?.lines?.some(line => ids.has(line.id));
+    };
+    app.post('/api/speech-acts/remove', authenticate, recordingContext, refuseWhenLocked(db, { unchanged: removesNothing }), async (req, res, next) => {
+        const ids = removedIds(req.body);
+        if (!ids) return res.status(400).json({ error: 'Invalid Speech Acts to remove.' });
+        try {
+            await ensureSchema();
+            const copy = await readCopy(req);
+            const lines = (copy?.lines || []).filter(line => !ids.has(line.id));
+            if (!copy || lines.length === copy.lines.length) return res.json({ removed: 0 });
+            if (lines.length) {
+                const kept = { ...copy, lines, ...(copy.scriptText !== undefined ? { scriptText: lines.map(line => `${line.speaker}: ${line.text}`).join('\n\n') } : {}) };
+                await db.execute('UPDATE recording_tab_previews SET snapshot = ? WHERE workspace_id = ? AND context_id = ?', [JSON.stringify(kept), req.speechActsUser, req.recordingContext]);
+            } else {
+                await db.execute('DELETE FROM recording_tab_previews WHERE workspace_id = ? AND context_id = ?', [req.speechActsUser, req.recordingContext]);
+            }
+            const before = speechActsText(copy), after = speechActsText({ lines });
+            await activityFor(db).record({ workspaceId: req.speechActsUser, contextId: req.recordingContext, actorId: req.speechActsUser,
+                area: 'script', action: 'acts-removed', label: 'Speech Acts', before, after, note: `${copy.lines.length - lines.length} line(s) removed` });
+            res.json({ removed: copy.lines.length - lines.length, left: lines.length });
+        } catch (error) { next(error); }
+    });
+
     app.get('/api/speech-acts', authenticate, recordingContext, async (req, res, next) => {
         try {
             await ensureSchema();

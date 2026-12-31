@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import useReferenceVoice from '../hooks/useReferenceVoice';
-import { copySpeechActsToEcs, transferableSpeechActs } from '../services/speechActsTransfer';
+import { copySpeechActsToEcs, removeSpeechActsFromEcs, transferableSpeechActs } from '../services/speechActsTransfer';
 
 /**
  * Speech Acts Component (Slide 1 — Right Column)
@@ -152,6 +152,9 @@ export default function SpeechActs({
     if (onDeleteSpeechAct) {
       onDeleteSpeechAct(actId);
     }
+    // The ECS What? worksheet drops the line too (an edit still waits for Copy to ECS).
+    setCopyError('');
+    removeSpeechActsFromEcs([actId]).catch((error) => setCopyError(error.message));
     if (selectedSpeechActId === actId) {
       const remaining = speechActs.filter((a) => a.id !== actId);
       if (remaining.length > 0) {

@@ -45,3 +45,20 @@ export async function copySpeechActsToEcs(speechActs, { assign = url => window.l
   await Promise.race([flushWorkspace(), new Promise(resolve => setTimeout(resolve, 3000))]);
   assign(whatWorksheetUrl(draftId));
 }
+
+const LOCKED_REMOVAL = 'The What? worksheet is locked after the first Spin, so this line is still in ECS. Make your changes in your draft.';
+
+// A Speech Act deleted here leaves the ECS copy too (the What? worksheet and the Spin). Only deletions are sent: an
+// edit reaches ECS when the student copies again. A line ECS never had changes nothing there.
+export async function removeSpeechActsFromEcs(ids) {
+  if (!ids.length || !getRecordingContext()) return { removed: 0 };
+  const response = await fetch(`${ECS_API_URL}/api/speech-acts/remove`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids }),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (body.code === 'FACES_LOCKED') throw new Error(LOCKED_REMOVAL);
+  if (!response.ok) throw new Error(body.error || 'Could not remove this line from ECS. Delete it again, or copy your Speech Acts to ECS.');
+  return body;
+}

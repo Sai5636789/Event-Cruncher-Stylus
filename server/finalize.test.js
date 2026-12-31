@@ -6,7 +6,7 @@ const { finalReport } = require('./finalReport');
 
 // Every route that changes a draft (taken from the route list of the server) is behind the Finalize lock.
 const CHANGES = ['/api/avdata/update', '/api/avdata/clear/7', '/api/avdata/delete-file', '/api/avfiles/upload', '/api/avfiles/delete/3', '/api/descfiles/upload',
-    '/api/face-descriptions/who/short', '/api/speech-acts/import', '/api/speech-acts/save', '/api/speech-acts/transfers', '/api/script/build', '/api/script/complete', '/api/script/generate',
+    '/api/face-descriptions/who/short', '/api/speech-acts/import', '/api/speech-acts/save', '/api/speech-acts/remove', '/api/speech-acts/transfers', '/api/script/build', '/api/script/complete', '/api/script/generate',
     '/api/cycle1/spin', '/api/cycle1/projects', '/api/cycle1/projects/p1/review', '/api/cycle1/projects/p1/slides/s1', '/api/cycle1/projects/p1/audio/l1', '/api/cycle1/projects/p1/build',
     '/api/cycle1/projects/p1/exports', '/api/cycle1/projects/p1/recording', '/api/cycle1/projects/p1/revert', '/api/cycle1/projects/p1/versions/2/delete', '/api/cycle1/projects/p1/video',
     '/api/cycle1/projects/p1/takes/line/l1', '/api/cycle1/projects/p1/takes/t1/choose', '/api/cycle1/projects/p1/takes/t1',

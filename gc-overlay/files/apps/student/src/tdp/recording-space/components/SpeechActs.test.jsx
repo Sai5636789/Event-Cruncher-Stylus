@@ -3,6 +3,12 @@ import ReactDOM from 'react-dom';
 import { act } from 'react-dom/test-utils';
 import { renderToStaticMarkup } from 'react-dom/server';
 import SpeechActs from './SpeechActs';
+import { removeSpeechActsFromEcs } from '../services/speechActsTransfer';
+
+jest.mock('../services/speechActsTransfer', () => ({
+  ...jest.requireActual('../services/speechActsTransfer'),
+  removeSpeechActsFromEcs: jest.fn(),
+}));
 
 const speechActs = [{ id: 'line-a', speaker: 'Anna', text: 'Guten Morgen!' }];
 const original = { audioUrl: 'blob:original', savedToBackend: true };
@@ -96,5 +102,20 @@ test('More closes on an outside click and Escape', () => {
   act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
   expect(host.querySelector('.tdp-recording-take-more-actions')).toBeNull();
   act(() => { ReactDOM.unmountComponentAtNode(host); });
+  host.remove();
+});
+
+test('deleting a card removes its line from ECS and shows why when that was refused', async () => {
+  removeSpeechActsFromEcs.mockRejectedValue(new Error('The What? worksheet is locked after the first Spin, so this line is still in ECS.'));
+  const onDeleteSpeechAct = jest.fn();
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  act(() => { ReactDOM.render(<SpeechActs speechActs={speechActs} controller={makeController()} onDeleteSpeechAct={onDeleteSpeechAct} />, host); });
+  const remove = host.querySelector('[aria-label="Delete Anna\'s line"]');
+  await act(async () => { remove.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+  expect(onDeleteSpeechAct).toHaveBeenCalledWith('line-a');
+  expect(removeSpeechActsFromEcs).toHaveBeenCalledWith(['line-a']);
+  expect(host.querySelector('[role="alert"]').textContent).toMatch(/still in ECS/);
+  ReactDOM.unmountComponentAtNode(host);
   host.remove();
 });
