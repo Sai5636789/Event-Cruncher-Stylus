@@ -25,10 +25,11 @@ export function slideTarget(script, key) {
 // it has none) on the scene, every other line's slide on the line.
 export const walkHolder = ({ kind, scene, line }) => kind === 'narration' || (line && !scene.narration && scene.lines[0] === line) ? scene : line;
 // The form's starting values for a slide. Reactions are kept by character, in cast order.
-function startValues(script, target) {
+// A slide's background and pose are its own when it has them (scene.slideLooks, by slide key), otherwise the scene's.
+function startValues(script, target, key) {
   if (target.kind === 'title') return { title: script.title };
-  const { scene, line } = target;
-  const values = { narration: scene.narration || '', background: scene.background || '', pose: scene.pose || 'standing', onStage: scene.onStage || [], entering: walkHolder(target).entering || [] };
+  const { scene, line } = target, look = scene.slideLooks?.[key] || {};
+  const values = { narration: scene.narration || '', background: look.background || scene.background || '', pose: look.pose || scene.pose || 'standing', onStage: scene.onStage || [], entering: walkHolder(target).entering || [] };
   if (line) Object.assign(values, { text: line.text, stageDirection: line.stageDirection || '', thoughtWords: line.thoughtWords || '', thoughtPicture: line.thoughtPicture || '',
     reactions: Object.fromEntries((line.reactions || []).map(r => [r.speakerId, r.icon])) });
   return values;
@@ -50,9 +51,15 @@ export function changesOf(script, start, values) {
 
 function SlideForm({ script, slideKey, slideNumber, busy, onSave, onDirty }) {
   const target = useMemo(() => slideTarget(script, slideKey), [script, slideKey]);
-  const start = useMemo(() => (target ? startValues(script, target) : null), [script, target]);
+  const start = useMemo(() => (target ? startValues(script, target, slideKey) : null), [script, target, slideKey]);
   const [values, setValues] = useState(start), [note, setNote] = useState(''), [error, setError] = useState(''), [saving, setSaving] = useState(false);
-  const changes = useMemo(() => (start && values ? changesOf(script, start, values) : {}), [script, start, values]);
+  const [applyToAll, setApplyToAll] = useState(false);
+  const changes = useMemo(() => {
+    const found = start && values ? changesOf(script, start, values) : {};
+    // Ticked with the look unchanged: this slide's background and pose go on every slide.
+    if (applyToAll && !('background' in found) && !('pose' in found)) Object.assign(found, { background: values.background, pose: values.pose });
+    return found;
+  }, [script, start, values, applyToAll]);
   const dirty = Object.keys(changes).length > 0;
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
   useEffect(() => () => onDirty(false), [onDirty]);
@@ -67,7 +74,7 @@ function SlideForm({ script, slideKey, slideNumber, busy, onSave, onDirty }) {
     event.preventDefault();
     if (!dirty) return;
     setSaving(true); setError('');
-    try { await onSave(changes, note.trim()); setNote(''); }
+    try { await onSave(changes, note.trim(), applyToAll && ('background' in changes || 'pose' in changes)); setNote(''); setApplyToAll(false); }
     catch (reason) { setError(reason.message); }
     finally { setSaving(false); }
   }
@@ -96,10 +103,14 @@ function SlideForm({ script, slideKey, slideNumber, busy, onSave, onDirty }) {
       </div>
       <p className="cycle1-muted deck-hint">Saved into this version; they walk in on the slide here and in the PowerPoint's Slide Show.</p>
     </fieldset>}
-    {scene && <fieldset><legend>The scene “{scene.title}” <span className="cycle1-muted">(every slide of this scene)</span></legend>
-      {field('narration', 'Narration', { rows: 2, max: 600, hint: 'empty: no narration slide' })}
+    {scene && <fieldset><legend>This slide's look</legend>
       {field('background', 'Background', { max: 300, hint: 'describe the place in English; the picture is drawn again' })}
       <label>Sitting or standing<select disabled={busy || saving} value={values.pose} onChange={e => set('pose', e.target.value)}><option value="standing">Standing</option><option value="sitting">Sitting</option></select></label>
+      <label className="deck-inline"><input type="checkbox" disabled={busy || saving} checked={applyToAll} onChange={e => { setError(''); setApplyToAll(e.target.checked); }} /> Apply to all slides</label>
+      <p className="cycle1-muted deck-hint">{applyToAll ? 'The background and sitting or standing go on every slide of the skit.' : 'Only this slide changes. Tick “Apply to all slides” to change every slide.'}</p>
+    </fieldset>}
+    {scene && <fieldset><legend>The scene “{scene.title}” <span className="cycle1-muted">(every slide of this scene)</span></legend>
+      {field('narration', 'Narration', { rows: 2, max: 600, hint: 'empty: no narration slide' })}
       <div className="deck-group" role="group" aria-label="On stage"><span className="deck-group-label">On stage <span className="cycle1-muted">(at most six)</span></span>
         {script.cast.map(s => <label key={s.id} className="deck-inline" title={required.has(s.id) ? `${s.name} speaks or reacts in this scene` : undefined}>
           <input type="checkbox" disabled={busy || saving || (required.has(s.id) && values.onStage.includes(s.id))} checked={values.onStage.includes(s.id)} onChange={() => toggle('onStage', s.id)} /> {s.name}</label>)}
@@ -109,7 +120,7 @@ function SlideForm({ script, slideKey, slideNumber, busy, onSave, onDirty }) {
     {error && <p role="alert" className="cycle1-error">{error}</p>}
     <div className="cycle1-actions">
       <button type="submit" className="cycle1-primary" disabled={!dirty || busy || saving}>{saving ? 'Saving…' : 'Save changes'}</button>
-      <button type="button" disabled={!dirty || saving} onClick={() => { setValues(start); setNote(''); setError(''); }}>Undo changes</button>
+      <button type="button" disabled={!dirty || saving} onClick={() => { setValues(start); setNote(''); setError(''); setApplyToAll(false); }}>Undo changes</button>
     </div>
   </form>;
 }
@@ -123,8 +134,8 @@ export default function DeckEditor({ state, api, assetUrl, onState, building, fa
   useEffect(() => { refresh().catch(reason => setError(reason.message)); }, [refresh, project.version]);
   const slide = build?.slides?.[Math.min(shown, (build?.slides?.length || 1) - 1)];
   const onDirty = useCallback(value => setDirty(value), []);
-  async function saveSlide(changes, note) {
-    const data = await api(`/projects/${project.id}/slides/${slide.key}`, { version: project.version, changes, note });
+  async function saveSlide(changes, note, applyToAll) {
+    const data = await api(`/projects/${project.id}/slides/${slide.key}`, { version: project.version, changes, note, ...(applyToAll ? { applyToAll: true } : {}) });
     onState(data);
     // A walk-in change stays on the same version, so the lists do not follow by themselves.
     if (data.project.version === project.version) { setSaves(n => n + 1); await refresh().catch(() => {}); }

@@ -67,6 +67,17 @@ test('only the pictures the slides need are asked for: one avatar per character,
     assert.match(jobs[1].prompt, /not a real or famous person/);
 });
 
+test('a slide with its own background gets its own picture, used on that slide only, in the slides and the PowerPoint', async () => {
+    const script = validateGenerated(generated), scene = script.scenes[0], key = scene.lines[0].id;
+    scene.slideLooks = { [key]: { background: 'a rainy terrace' } };
+    const jobs = imageJobs(script), own = jobs.find(j => j.owner === 'slide:' + key);
+    assert.match(own.prompt, /a rainy terrace/);
+    assert.ok(jobs.some(j => j.owner === 'scene:' + scene.id), 'the scene keeps its picture for its other slides');
+    const asked = [], art = stage.createArt(script, async owner => { asked.push(owner); return null; });
+    for (const slide of stage.plan(script).filter(s => s.kind !== 'title')) await stage.slidePicture(slide, script, art);
+    assert.deepEqual([...new Set(asked.filter(o => !o.startsWith('speaker:') && !o.startsWith('line:')))], ['scene:' + scene.id, 'slide:' + key]);
+});
+
 test('the PowerPoint has real text in the speech panel, a cloud for the thought and a walk-in animation', async () => {
     const script = validateGenerated(generated), work = await fs.mkdtemp(path.join(os.tmpdir(), 'stage-'));
     try {

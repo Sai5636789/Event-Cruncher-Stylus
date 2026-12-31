@@ -100,15 +100,35 @@ test('the title slide changes the skit title', () => {
     assert.deepEqual(entries, [{ field: 'title', before: 'Die Studentin aus Gainesville', after: 'Neu in Gainesville' }]);
 });
 
-test('scene fields from a line slide change the whole scene: background, pose and narration', () => {
-    const script = skit(), key = keyOf(script, 1);
+test('background and pose change only the slide shown; the narration stays the scene\'s', () => {
+    const script = skit(), key = keyOf(script, 1), other = keyOf(script, 0);
     const { script: out, entries } = editSlide(script, key, { background: 'a rainy terrace', pose: 'standing', narration: 'Es regnet.' });
-    assert.equal(out.scenes[0].background, 'a rainy terrace');
-    assert.equal(out.scenes[0].pose, 'standing');
+    assert.equal(out.scenes[0].background, 'a sunny terrace');
+    assert.equal(out.scenes[0].pose, 'sitting');
+    assert.deepEqual(out.scenes[0].slideLooks, { [key]: { background: 'a rainy terrace', pose: 'standing' } });
     assert.equal(out.scenes[0].narration, 'Es regnet.');
-    assert.equal(out.scenes[1].background, 'a cosy café');
     assert.deepEqual(entries.map(e => e.field), ['background', 'pose', 'narration']);
     assert.deepEqual(entries[1], { field: 'pose', before: 'sitting', after: 'standing' });
+    // The slides: only this one has its own look; the one before it keeps the scene's.
+    const slides = plan(out), mine = slides.find(s => s.key === key), before = slides.find(s => s.key === other);
+    assert.deepEqual([mine.pose, mine.backdrop, mine.backdropText], ['standing', 'slide:' + key, 'a rainy terrace']);
+    assert.deepEqual([before.pose, before.backdrop], ['sitting', 'scene:' + out.scenes[0].id]);
+    // Setting it back to the scene's (or an empty background) drops the slide's own look.
+    const back = editSlide(out, key, { background: '', pose: 'sitting' }).script;
+    assert.equal(back.scenes[0].slideLooks, undefined);
+});
+
+test('apply to all slides puts the background and pose on every slide of the skit', () => {
+    const script = skit(), key = keyOf(script, 1);
+    const own = editSlide(script, keyOf(script, 0), { pose: 'standing' }).script;
+    const { script: out, entries } = editSlide(own, key, { pose: 'standing', background: 'a park' }, { applyToAll: true });
+    for (const scene of out.scenes) { assert.equal(scene.pose, 'standing'); assert.equal(scene.background, 'a park'); assert.equal(scene.slideLooks, undefined); }
+    assert.ok(plan(out).filter(s => s.kind !== 'title').every(s => s.pose === 'standing' && s.backdrop.startsWith('scene:')));
+    assert.deepEqual(entries.map(e => e.after), ['standing (all slides)', 'a park (all slides)']);
+    // Applying this slide's own look to the rest counts as a change even though this slide stays the same.
+    const again = editSlide(editSlide(script, key, { pose: 'standing' }).script, key, { pose: 'standing' }, { applyToAll: true });
+    assert.deepEqual(again.entries, [{ field: 'pose', before: 'standing', after: 'standing (all slides)' }]);
+    assert.equal(again.script.scenes[0].pose, 'standing');
 });
 
 test('clearing the narration removes its slide; narration can be added to a scene from one of its line slides', () => {

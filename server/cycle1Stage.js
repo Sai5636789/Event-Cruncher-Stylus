@@ -43,14 +43,20 @@ function plan(script) {
     const slides = [{ key: 'title', kind: 'title', title: script.title, stage: script.cast.slice(0, 6).map(s => s.id), entering: [], pose: 'standing' }];
     for (const scene of script.scenes) {
         const stage = [...new Set([...(scene.onStage || []), ...scene.lines.map(l => l.speakerId), ...scene.lines.flatMap(l => (l.reactions || []).map(r => r.speakerId))])].filter(id => byId.has(id)).slice(0, 6);
-        const base = { sceneId: scene.id, stage, pose: scene.pose === 'sitting' ? 'sitting' : 'standing' };
+        // A slide can have its own background and pose (scene.slideLooks, by slide key); otherwise it has the scene's.
+        const looks = scene.slideLooks || {};
+        const lookOf = key => {
+            const look = looks[key] || {}, pose = (look.pose || scene.pose) === 'sitting' ? 'sitting' : 'standing';
+            return look.background ? { pose, backdrop: 'slide:' + key, backdropText: look.background } : { pose, backdrop: 'scene:' + scene.id };
+        };
+        const base = { sceneId: scene.id, stage };
         // Who walks in: the scene's walk-in on its first slide, and each line's own walk-in on that line's slide.
         const onStage = list => (list || []).filter(id => stage.includes(id));
         let entering = onStage(scene.entering);
-        if (scene.narration) { slides.push({ ...base, key: 'narr_' + scene.id, kind: 'narration', heading: scene.title, text: scene.narration, entering }); entering = []; }
+        if (scene.narration) { slides.push({ ...base, ...lookOf('narr_' + scene.id), key: 'narr_' + scene.id, kind: 'narration', heading: scene.title, text: scene.narration, entering }); entering = []; }
         for (const line of scene.lines) {
             entering = [...new Set([...entering, ...onStage(line.entering)])];
-            slides.push({ ...base, key: line.id, kind: 'line', lineId: line.id, speakerId: line.speakerId, name: byId.get(line.speakerId)?.name || '', direction: line.stageDirection || '', text: line.text, thoughtWords: line.thoughtWords || '', hasPicture: !!line.thoughtPicture, reactions: (line.reactions || []).filter(r => stage.includes(r.speakerId) && r.speakerId !== line.speakerId), entering });
+            slides.push({ ...base, ...lookOf(line.id), key: line.id, kind: 'line', lineId: line.id, speakerId: line.speakerId, name: byId.get(line.speakerId)?.name || '', direction: line.stageDirection || '', text: line.text, thoughtWords: line.thoughtWords || '', hasPicture: !!line.thoughtPicture, reactions: (line.reactions || []).filter(r => stage.includes(r.speakerId) && r.speakerId !== line.speakerId), entering });
             entering = [];
         }
     }
@@ -190,7 +196,9 @@ function createArt(script, lookup) {
     const cache = new Map(), speakers = new Map(script.cast.map(s => [s.id, s])), scenes = new Map(script.scenes.map(s => [s.id, s]));
     const once = (key, make) => { if (!cache.has(key)) cache.set(key, make()); return cache.get(key); };
     return {
-        background: sceneId => once('bg' + sceneId, async () => (await lookup('scene:' + sceneId)) || sharp(Buffer.from(backgroundSvg(scenes.get(sceneId) || {}))).jpeg({ quality: 86 }).toBuffer()),
+        // A slide's background: its own (slide:key) or its scene's (scene:id); drawn when there is no picture.
+        background: slide => once('bg' + slide.backdrop, async () => (await lookup(slide.backdrop)) || sharp(Buffer.from(backgroundSvg(slide.backdropText
+            ? { background: slide.backdropText, setting: scenes.get(slide.sceneId)?.setting } : scenes.get(slide.sceneId) || {}))).jpeg({ quality: 86 }).toBuffer()),
         avatar: speakerId => once('av' + speakerId, async () => (await lookup('speaker:' + speakerId)) || sharp(Buffer.from(avatarSvg(speakers.get(speakerId) || { name: '?', id: speakerId }))).png().toBuffer()),
         prop: lineId => once('pr' + lineId, async () => lookup('line:' + lineId)),
         body: (speakerId, pose, w, h) => once(`body${speakers.get(speakerId)?.gender}${pose}${w}x${h}`, () => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w * 2}" height="${h * 2}"><g transform="scale(2)">${bodySvg(speakers.get(speakerId)?.gender, pose, w, h)}</g></svg>`)).png().toBuffer()),
@@ -218,7 +226,7 @@ async function slideSvg(slide, script, art, options = {}) {
         rows.forEach((row, i) => parts.push(`<text x="640" y="${440 + i * 66}" font-family="${FONT}" font-size="56" text-anchor="middle" fill="#111">${esc(row)}</text>`));
         parts.push(`<text x="640" y="${440 + rows.length * 66 + 10}" font-family="${FONT}" font-size="24" text-anchor="middle" fill="#444">${esc(L.actors.map(a => names.get(a.id)).join(' · '))}</text>`);
     } else {
-        if (!only) parts.push(img(await art.background(slide.sceneId), { x: 0, y: 0, w: W, h: H }, 'preserveAspectRatio="xMidYMid slice"').replace('preserveAspectRatio="xMidYMid meet" ', ''));
+        if (!only) parts.push(img(await art.background(slide), { x: 0, y: 0, w: W, h: H }, 'preserveAspectRatio="xMidYMid slice"').replace('preserveAspectRatio="xMidYMid meet" ', ''));
         for (const a of L.actors) {
             if (only ? !only.has(a.id) : hide.has(a.id)) continue;
             parts.push(img(await art.body(a.id, slide.pose, a.body.w, a.body.h), a.body), img(await art.avatar(a.id), a.portrait),
@@ -272,7 +280,7 @@ async function exportPptx(script, version, target, art) {
             s.addText(L.actors.map(a => name(a.id)).join(' · '), { x: 0.6, y: 5.7, w: 12.13, h: 0.6, fontSize: 18, align: 'center', color: '444444', isTextBox: true, objectName: 'Cast' });
             walks.push([]); continue;
         }
-        const background = await art.background(slide.sceneId);
+        const background = await art.background(slide);
         s.background = { data: uri(background, mimeOf(background)) };
         const scene = scenes.get(slide.sceneId);
         s.addNotes([scene?.setting, slide.direction && `(${slide.direction})`].filter(Boolean).join('\n'));

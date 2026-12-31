@@ -217,7 +217,7 @@ function installCycle1(app, db, authenticate, loadSettings, protection, options 
         const latest = (kind, sourceHash, lineId) => { const rows = assets.filter(a => a.kind === kind && a.source_hash === sourceHash && (lineId === undefined || a.line_id === lineId)); return rows.find(a => a.status === 'ready') || rows[0] || null; };
         const image = owner => { const job = byOwner.get(owner); return job ? latest('image', job.hash) : null; };
         const studentImage = sceneId => { const scene = script.scenes.find(s => s.id === sceneId); const ref = scene?.imageIds?.[0] && (current.inputs.imageRefs || []).find(r => r.id === scene.imageIds[0]); return ref?.storageKey || null; };
-        const ownersOf = slide => slide.kind === 'title' ? slide.stage.map(id => 'speaker:' + id) : ['scene:' + slide.sceneId, ...slide.stage.map(id => 'speaker:' + id), ...(slide.kind === 'line' && slide.hasPicture ? ['line:' + slide.lineId] : [])];
+        const ownersOf = slide => slide.kind === 'title' ? slide.stage.map(id => 'speaker:' + id) : [slide.backdrop, ...slide.stage.map(id => 'speaker:' + id), ...(slide.kind === 'line' && slide.hasPicture ? ['line:' + slide.lineId] : [])];
         const used = owner => { const a = image(owner); if (a?.status === 'ready') return a.id; const student = owner.startsWith('scene:') && studentImage(owner.slice(6)); return student ? 'student:' + student : 'drawn'; };
         const rows = slides.map(slide => {
             const text = stage.spokenText(slide), audioKey = text ? audioHash({ text }, voice) : null, scene = script.scenes.find(s => s.id === slide.sceneId);
@@ -550,7 +550,7 @@ function installCycle1(app, db, authenticate, loadSettings, protection, options 
         const note = noteOf(req.body.note), token = await acquire(p);
         let stale = [];
         try {
-            const current = await version(p), { script, label, entries } = editSlide(current.script, req.params.slideKey, req.body.changes);
+            const current = await version(p), { script, label, entries } = editSlide(current.script, req.params.slideKey, req.body.changes, { applyToAll: req.body.applyToAll === true });
             if (entries.length && entries.every(entry => entry.field === 'entering')) {
                 await updateVersion(p, script, req.workspaceUser, token, { action: 'edit', rows: entries.map(entry => ({ ...entry, slideKey: req.params.slideKey, label })), note });
                 stale = (await unusedAssets(p, p.current_version)).gone;

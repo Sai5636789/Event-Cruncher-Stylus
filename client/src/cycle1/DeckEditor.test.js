@@ -93,6 +93,33 @@ test('saving sends only the changes with the reason, and the player waits on the
     changes: { text: 'Hallo! Was machst du morgen?', reactions: [{ speakerId: 'a', icon: 'question' }, { speakerId: 'f', icon: 'laugh' }] } });
 });
 
+test('background and sitting or standing change this slide only, unless Apply to all slides is ticked', async () => {
+  const { api } = setup();
+  next(); next();
+  expect(screen.getByText(/Only this slide changes/)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Sitting or standing'), { target: { value: 'standing' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith('/projects/proj/slides/l1', { version: 3, note: '', changes: { pose: 'standing' } }));
+});
+
+test('Apply to all slides sends applyToAll, and with nothing changed it puts this slide\'s look on every slide', async () => {
+  const { api } = setup();
+  next(); next();
+  const all = screen.getByRole('checkbox', { name: 'Apply to all slides' });
+  fireEvent.click(all);
+  expect(screen.getByText(/go on every slide of the skit/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith('/projects/proj/slides/l1', { version: 3, note: '', applyToAll: true, changes: { background: 'a sunny terrace', pose: 'sitting' } }));
+});
+
+test('a slide with its own look starts from it', () => {
+  const own = { ...script, scenes: [{ ...script.scenes[0], slideLooks: { l1: { pose: 'standing', background: 'a rainy terrace' } } }] };
+  render(<DeckEditor state={state({ script: own })} api={jest.fn(async () => ({ entries: [], you: 7, versions: [] }))} assetUrl={id => id} onState={() => {}} building={false} failed={false} onContinue={() => {}} />);
+  next(); next();
+  expect(screen.getByLabelText('Sitting or standing')).toHaveValue('standing');
+  expect(screen.getByLabelText(/Background/)).toHaveValue('a rainy terrace');
+});
+
 test('a refused save shows why and keeps what the student typed; Undo puts the slide back', async () => {
   setup({ save: async () => { throw new Error('Hans speaks in this scene, so they stay on stage.'); } });
   next();

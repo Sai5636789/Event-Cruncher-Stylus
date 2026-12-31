@@ -29,6 +29,9 @@ function imageJobs(script) {
     for (const scene of script.scenes) {
         const place = scene.background || scene.setting;
         if (place) jobs.push({ owner: 'scene:' + scene.id, role: 'background', shape: 'wide', prompt: PROMPTS.background(place) });
+        // A slide with a background of its own gets its own picture.
+        const keys = [...(scene.narration ? ['narr_' + scene.id] : []), ...scene.lines.map(l => l.id)];
+        for (const key of keys) { const own = scene.slideLooks?.[key]?.background; if (own) jobs.push({ owner: 'slide:' + key, role: 'background', shape: 'wide', prompt: PROMPTS.background(own) }); }
         for (const line of scene.lines) if (line.thoughtPicture) jobs.push({ owner: 'line:' + line.id, role: 'prop', shape: 'prop', prompt: PROMPTS.prop(line.thoughtPicture) });
     }
     return jobs;
