@@ -150,3 +150,23 @@ test('the default set names courses with their own copy, and a course can follow
     assert.deepEqual((await request('GET', adminPath)).data.ownCopies, []);
     assert.equal((await request('DELETE', adminPath)).status, 400);   // the default set itself cannot be removed
 });
+
+test('a student draft gets course material only from its own saved course; the default set never reaches it', () => {
+    const { forStudentDraft } = require('./projectSettings');
+    const settings = { ...emptySettings(), criteria: { ...emptySettings().criteria, who: [{ id: 'g', text: 'Wer ist Gabi?', visible: true }] },
+        vocabulary: [{ id: 'v', term: 'Oper', notes: '' }], sourceMaterial: 'Gabi und Moritz', adminInstructions: 'A2', criteriaInstructions: 'kurz' };
+    const stripped = loaded => forStudentDraft(loaded).settings;
+    for (const loaded of [{ settings, courseId: null, inherited: false }, { settings, courseId: 'c1', inherited: true }]) {
+        const result = stripped(loaded);
+        assert.deepEqual(result.criteria, emptySettings().criteria, 'no course, or a course never saved: no criteria');
+        assert.deepEqual([result.vocabulary, result.sourceMaterial, result.adminInstructions, result.criteriaInstructions], [[], '', '', '']);
+        assert.deepEqual(result.cycle1, settings.cycle1, 'the Spin options stay');
+    }
+    assert.equal(stripped({ settings, courseId: 'c1', inherited: false }), settings, 'a course with its own settings keeps all of them');
+});
+
+test('outside the manager preview, the public criteria route gives no criteria', async () => {
+    const { request } = fixture({});
+    const result = (await request('GET', guidancePath)).data;
+    assert.deepEqual(result.criteria, Object.fromEntries(FACES.map(face => [face, []])));
+});

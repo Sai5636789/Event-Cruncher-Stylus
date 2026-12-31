@@ -318,7 +318,7 @@ export default function UnderTheHood() {
                       const sourceMaterial = event.target.value;
                       change(() => ({ sourceMaterial }));
                     }} />
-                  <CorpusFiles key={course} disabled={locked} selected={fileIds} onSelect={setFileIds} onError={setError} />
+                  <CorpusFiles key={course} courseName={course ? courses.find(item => item.id === course)?.name || 'this course' : ''} disabled={locked} selected={fileIds} onSelect={setFileIds} onError={setError} />
                   <details className="hood-corpus-files"><summary id="hood-vocabulary">Vocabulary</summary>
                   <p className="hood-help">Optional words and phrases to guide criteria and skit generation.</p>
                   {!settings.vocabulary.length && <p>No vocabulary entries yet.</p>}

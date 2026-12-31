@@ -11,7 +11,7 @@ let shutdown = null;
 app.use((req, res, next) => (shutdown ? shutdown.middleware(req, res, next) : next()));
 const { randomUUID } = require('crypto');
 const { installSpeechActs } = require('./speechActs');
-const { installProjectSettings } = require('./projectSettings');
+const { installProjectSettings, forStudentDraft, studentGuidance } = require('./projectSettings');
 const { generateSimulation } = require('./skitContext');
 const { createCriteriaCompleter } = require('./criteriaAi');
 const { createWorkspaceIdentity } = require('./workspaceIdentity');
@@ -139,8 +139,14 @@ app.post(['/api/cycle1/spin', '/api/narrative/spin'], (req, res, next) => {
     next();
 });
 // Student-side routes read the content of the course their draft belongs to (its assignment); anything else gets the default set.
-const loadCourseSettings = async scope => loadProjectSettings(scope && typeof scope === 'object' && scope.workspaceUser && scope.recordingContext
-    ? await assignments.courseIdFor(scope.workspaceUser, scope.recordingContext) : (typeof scope === 'string' ? scope : null));
+// A student's draft gets the material of its own course only: criteria, vocabulary, corpus text and instructions. A draft
+// with no course, or a course whose settings were never saved (it only shows the default set in Under the Hood), gets
+// none, so the default set never reaches a worksheet. The Spin options still come from the default set.
+const loadCourseSettings = async scope => {
+    const draft = scope && typeof scope === 'object' && scope.workspaceUser && scope.recordingContext;
+    const loaded = await loadProjectSettings(draft ? await assignments.courseIdFor(scope.workspaceUser, scope.recordingContext) : (typeof scope === 'string' ? scope : null));
+    return draft ? forStudentDraft(loaded) : loaded;
+};
 // Script first and Generate Script (Engine 2 writes the script; it waits in the AI line like the Spin).
 // Rule OFF: every face needs a filled room (Will Hasty's 36-room rule) before Generate Script and the Spin. Engine 2 is installed below.
 let engine2Gates = null;
@@ -167,7 +173,7 @@ app.get('/api/workspace/guidance', authenticateWorkspace, require('./recordingCo
     res.set('Cache-Control', 'no-store');
     try {
         const { settings } = await loadCourseSettings(req);
-        res.json({ criteria: require('./projectSettings').studentGuidance(settings) });
+        res.json({ criteria: studentGuidance(settings) });
     } catch { res.status(503).json({ error: 'Could not load criteria.' }); }
 });
 require('./reviewChecks').installReviewChecks(app, db.promise(), { authenticate: authenticateWorkspace });

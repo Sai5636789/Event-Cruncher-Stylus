@@ -66,6 +66,17 @@ function normalizeSettings(value) {
     return normalized;
 }
 
+// The settings with nothing of a course in them: what a draft with no course of its own works from.
+function withoutCourseMaterial(settings) {
+    return { ...settings, criteria: Object.fromEntries(FACES.map(face => [face, []])), vocabulary: [], sourceMaterial: '', adminInstructions: '', criteriaInstructions: '' };
+}
+
+// What a student's draft works from: its course's own saved settings, or (no course, or a course never saved) the same
+// settings with no course material in them.
+function forStudentDraft(loaded) {
+    return !loaded.courseId || loaded.inherited ? { ...loaded, settings: withoutCourseMaterial(loaded.settings) } : loaded;
+}
+
 function studentGuidance(settings) {
     return Object.fromEntries(FACES.map(face => [
         face,
@@ -182,8 +193,10 @@ function installProjectSettings(app, db, env = process.env, options = {}) {
     app.get('/api/project-guidance', async (req, res) => {
         res.set('Cache-Control', 'no-store');
         try {
-            // Only the manager's own preview may name a course; anyone else gets the default set (students use /api/workspace/guidance).
-            const { settings } = await load(isLocalAdmin(req) ? courseOf(req) : null);
+            // Only the manager's own preview (Under the Hood) reads criteria here. Students get theirs from /api/workspace/guidance,
+            // by the course of their draft, so anyone else gets none: the default set never reaches a worksheet.
+            if (!isLocalAdmin(req)) return res.json({ criteria: studentGuidance(withoutCourseMaterial(emptySettings())) });
+            const { settings } = await load(courseOf(req));
             res.json({ criteria: studentGuidance(settings) });
         } catch {
             unavailable(res);
@@ -196,4 +209,4 @@ function installProjectSettings(app, db, env = process.env, options = {}) {
     return load;
 }
 
-module.exports = { FACES, emptySettings, installProjectSettings, studentGuidance };
+module.exports = { FACES, emptySettings, installProjectSettings, studentGuidance, withoutCourseMaterial, forStudentDraft };

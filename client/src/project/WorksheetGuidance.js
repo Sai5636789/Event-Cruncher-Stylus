@@ -15,8 +15,10 @@ export function GuidanceList({ entries, showHeading = true }) {
 export async function fetchGuidance(signal, course) {
   const response = course !== undefined
     ? await fetch('/api/project-guidance', { signal, headers: course ? { 'X-ECS-Course': course } : undefined })
-    // Only a page with no draft open (400) falls back to the default set; other failures must not show another course's criteria.
-    : await workspaceFetch('/api/workspace/guidance', { signal }).then(r => r.status === 400 ? fetch('/api/project-guidance', { signal }) : r);
+    // Students see only the criteria of their draft's course. A page with no draft open (400) shows none: the default set
+    // in Under the Hood is where new courses start, never a worksheet's criteria.
+    : await workspaceFetch('/api/workspace/guidance', { signal });
+  if (course === undefined && response.status === 400) return {};
   if (!response.ok) throw new Error('Could not load criteria.');
   return (await response.json()).criteria;
 }

@@ -1,6 +1,6 @@
 import React from 'react';
 import { randomUUID } from 'crypto';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import UnderTheHood from './UnderTheHood';
 import WorksheetGuidance from './WorksheetGuidance';
@@ -118,6 +118,17 @@ test('saved preview shows all visible categories in 5W1H order', async () => {
     expect(within(section).getByText(face + ' guidance')).toBeTruthy();
   }
   expect(within(section).queryByText('Private instruction')).toBeNull();
+});
+
+test('with no draft open, the worksheet shows no criteria and never asks for the default set', async () => {
+  global.fetch = jest.fn(url => (String(url).includes('/api/workspace/guidance')
+    ? Promise.resolve({ ok: false, status: 400, json: async () => ({ code: 'RECORDING_TAB_REQUIRED' }) })
+    : response({ criteria: { ...empty(), who: [{ id: 'g', text: 'Wer ist Gabi?' }] } })));
+  render(<WorksheetGuidance face="who" />);
+  await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(screen.queryByText('Wer ist Gabi?')).toBeNull();
+  expect(global.fetch.mock.calls.map(([url]) => String(url)).some(url => url.includes('/api/project-guidance'))).toBe(false);
 });
 
 test('worksheet guidance follows the selected face without replacing the What editor', async () => {
