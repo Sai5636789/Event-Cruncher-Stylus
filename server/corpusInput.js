@@ -5,6 +5,16 @@ const { PDFParse } = require('pdf-parse');
 const mammoth = require('mammoth');
 const { randomUUID } = require('node:crypto');
 const { generateCategorizedCriteria, CriteriaCategoryError, matchesSentenceForm } = require('./criteriaCategories');
+const { FACE_NAMES } = require('./ecsRule/scube36');
+
+// Rule OFF, 36 rooms: what the room a criterion sits in asks of a new question for it. Pure (the default, and every Rule ON
+// criterion) adds nothing: the face's own category check already keeps it to that face.
+function roomOf(face, place) {
+    const name = FACE_NAMES[face];
+    if (!place || place === 'pure') return null;
+    if (place === 'inverse') return { room: `${name} inverse`, rule: `It is the ${name}? question turned around: the same face seen from the other side.` };
+    return { room: `${name} + ${FACE_NAMES[place]}`, rule: `It asks about ${name}? first and also involves ${FACE_NAMES[place]}?, so a student must answer both together.` };
+}
 const TYPES = { '.txt': 'text/plain', '.csv': 'text/csv', '.pdf': 'application/pdf',
     '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
@@ -231,14 +241,19 @@ function installCorpusInput(app, db, guard, normalizeSettings, complete, faces, 
             stage = 'criteria generation';
             const counts = { questions: kind === 'question' ? 1 : 0, descriptions: kind === 'description' ? 1 : 0 };
             const noReplacement = () => res.status(422).json({ error: `No new ${kind} could be confirmed for ${face[0].toUpperCase() + face.slice(1)}. Try again, or edit the criterion yourself. Your criterion has not changed.`, notices });
-            let reviewed;
-            try {
-                reviewed = await generateCategorizedCriteria(systemFor(settings, counts),
-                    [{ type: 'text', text: JSON.stringify({ corpus: texts.join('\n\n'), vocabulary: settings.vocabulary.map(({ term, notes }) => ({ term, notes })),
-                        replacing: { face, kind, text: old.text.trim() } }) }, ...images],
-                    counts, requestComplete, { faces: [face], avoid: { [face]: settings.criteria[face].map(entry => entry.text).filter(text => text.trim()) } });
-            } catch (error) { if (error instanceof CriteriaCategoryError) return noReplacement(); throw error; }
-            const row = reviewed.criteria[face][0];
+            const room = roomOf(face, old.place);
+            const system = systemFor(settings, counts) + (room ? `\nThe criterion being replaced sits in the room ${room.room}. The new ${kind} must fit that room: ${room.rule}` : '');
+            const content = [{ type: 'text', text: JSON.stringify({ corpus: texts.join('\n\n'), vocabulary: settings.vocabulary.map(({ term, notes }) => ({ term, notes })),
+                replacing: { face, kind, text: old.text.trim(), ...(room ? { room: room.room } : {}) } }) }, ...images];
+            // A suggestion can fail the category check or repeat a criterion: one more try before telling the instructor.
+            let row;
+            for (let attempt = 0; attempt < 2 && !row; attempt++) {
+                try {
+                    const reviewed = await generateCategorizedCriteria(system, content, counts, requestComplete,
+                        { faces: [face], avoid: { [face]: settings.criteria[face].map(entry => entry.text).filter(text => text.trim()) } });
+                    row = reviewed.criteria[face][0];
+                } catch (error) { if (!(error instanceof CriteriaCategoryError)) throw error; }
+            }
             if (!row) return noReplacement();
             res.json({ face, criterionId, suggestion: { id: randomUUID(), text: row.text, kind: row.kind }, notices });
         } catch (error) { failed(res, error, stage); }

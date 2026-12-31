@@ -42,7 +42,8 @@ test('Regenerate: one new criterion of the same kind; Keep puts it in place, Dis
   const box = await screen.findByRole('group', { name: 'Replacement for who criterion 1' });
   const sent = calls.find(c => c.url === '/api/admin/project-settings/regenerate').body;
   expect([sent.face, sent.criterionId, sent.settings.criteriaInstructions]).toEqual(['who', 'w1', 'Kurze Fragen.']);
-  expect(within(box).getByText('New question')).toBeInTheDocument();
+  expect(within(box).getByText('New question for Who (pure)')).toBeInTheDocument();
+  expect(within(box).getByText(/Keep puts it in place of the question above/)).toBeInTheDocument();
   expect(screen.getByLabelText('Who criterion 1')).toHaveValue('Wer ist Alice?');   // nothing changes before Keep
   fireEvent.click(within(box).getByRole('button', { name: 'Keep' }));
   expect(screen.getByLabelText('Who criterion 1')).toHaveValue('Woher kommt Alice?');
@@ -107,4 +108,25 @@ test("Rule OFF: each criterion has a Room among its face's six (never itself or 
   const saved = calls.find(call => call.url === '/api/admin/project-settings' && call.body).body.settings.criteria.who;
   expect(saved[0].place).toBe('why');
   expect('place' in saved[1]).toBe(false);          // pure is the default: not stored
+});
+
+test('Regenerate with no corpus says so under that criterion, without asking the AI', async () => {
+  const calls = open({ ...base({ who: [{ id: 'w1', text: 'Wer ist Alice?', visible: true }] }), sourceMaterial: '' });
+  await screen.findByLabelText('Who criterion 1');
+  fireEvent.click(screen.getByRole('button', { name: 'Regenerate who criterion 1' }));
+  const note = await screen.findByText(/tick the checkbox beside an uploaded file in the Corpus Space, then regenerate/);
+  expect(screen.getByLabelText('Who criterion 1').compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();   // under the criterion
+  expect(calls.some(c => c.url === '/api/admin/project-settings/regenerate')).toBe(false);
+});
+
+test('Rule OFF: Regenerate sends the room chosen just now, and the new question says which room it is for', async () => {
+  const calls = open(base({ who: [{ id: 'w1', text: 'Wer ist Alice?', visible: true }] }), {
+    '/api/admin/project-settings/regenerate': body => response({ face: body.face, criterionId: body.criterionId, suggestion: { id: 'n1', kind: 'question', text: 'Wer trifft Alice wo?' } }),
+  });
+  await screen.findByLabelText('Who criterion 1');
+  fireEvent.change(screen.getByLabelText('Room of who criterion 1'), { target: { value: 'where' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Regenerate who criterion 1' }));
+  const box = await screen.findByRole('group', { name: 'Replacement for who criterion 1' });
+  expect(calls.find(c => c.url === '/api/admin/project-settings/regenerate').body.settings.criteria.who[0].place).toBe('where');
+  expect(within(box).getByText('New question for Who + Where')).toBeInTheDocument();
 });

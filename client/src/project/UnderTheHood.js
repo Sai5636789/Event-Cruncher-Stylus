@@ -65,6 +65,7 @@ export default function UnderTheHood() {
   // Regenerate one criterion: the one being rewritten, and the replacements waiting for Keep or Discard (by criterion id).
   const [regenerating, setRegenerating] = useState(null);
   const [replacements, setReplacements] = useState({});
+  const [regenNotes, setRegenNotes] = useState({});   // a Regenerate message, shown under its own criterion
   const [notices, setNotices] = useState([]);
   const [course, setCourseState] = useState(getCourse);
   const [courses, setCourses] = useState([]);
@@ -89,6 +90,7 @@ export default function UnderTheHood() {
     setPreview(null);
     setSuggestions(null);
     setReplacements({});
+    setRegenNotes({});
     setFileIds([]);
     setMessage('');
   }
@@ -211,15 +213,15 @@ export default function UnderTheHood() {
   }
 
   // One criterion at a time: Engine 1 suggests one replacement of the same kind; nothing changes until Keep.
+  const noteFor = (id, text) => setRegenNotes(current => { const next = { ...current }; if (text) next[id] = text; else delete next[id]; return next; });
   async function regenerate(entry) {
     if (locked) return;
     if (!settings.sourceMaterial.trim() && !fileIds.length) {
-      setGenerationError('Add corpus text or tick the checkbox beside an uploaded file, then regenerate.');
+      noteFor(entry.id, 'Add corpus text, or tick the checkbox beside an uploaded file in the Corpus Space, then regenerate.');
       return;
     }
     setRegenerating(entry.id);
-    setError('');
-    setGenerationError('');
+    noteFor(entry.id, '');
     try {
       const response = await fetch('/api/admin/project-settings/regenerate', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -229,7 +231,7 @@ export default function UnderTheHood() {
       if (!response.ok) throw new Error(data.error || 'Could not regenerate this criterion.');
       setReplacements(current => ({ ...current, [entry.id]: data.suggestion }));
     } catch (reason) {
-      setError(reason instanceof SyntaxError ? 'Could not read the server response. Please try again.' : reason.message);
+      noteFor(entry.id, reason instanceof SyntaxError ? 'Could not read the server response. Please try again.' : reason.message);
     } finally { setRegenerating(null); }
   }
 
@@ -456,9 +458,11 @@ export default function UnderTheHood() {
                         <button type="button" onClick={() => { discardReplacement(entry.id); changeCriteria(rows => rows.filter(row => row.id !== entry.id)); }}
                           aria-label={`Remove ${face} criterion ${index + 1}`}>Remove</button>
                       </div>
+                      {regenNotes[entry.id] && <p role="alert" className="hood-inline-error">{regenNotes[entry.id]}</p>}
                       {replacements[entry.id] && <div className="hood-suggestion hood-replacement" role="group" aria-label={`Replacement for ${face} criterion ${index + 1}`}>
-                        <span className="hood-suggestion-kind">New {replacements[entry.id].kind === 'question' ? 'question' : 'description'}</span>
-                        <p>{replacements[entry.id].text}</p><div className="hood-actions">
+                        <span className="hood-suggestion-kind">New {replacements[entry.id].kind === 'question' ? 'question' : 'description'}{ruleOff ? ` for ${roomLabel(face, entry.place || 'pure')}` : ''}</span>
+                        <p>{replacements[entry.id].text}</p>
+                        <p className="hood-help">Keep puts it in place of the {replacements[entry.id].kind === 'question' ? 'question' : 'description'} above; nothing changes until you do.</p><div className="hood-actions">
                           <button type="button" onClick={() => keepReplacement(entry)}>Keep</button>
                           <button type="button" onClick={() => discardReplacement(entry.id)}>Discard</button>
                         </div>

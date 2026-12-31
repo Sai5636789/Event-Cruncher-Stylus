@@ -122,3 +122,36 @@ test('a refused Generate or Regenerate never reaches the AI line, so it uses up 
         assert.equal(lined, 1);
     } finally { close(); }
 });
+
+test('Regenerate tells Engine 1 the room of a criterion in a neighbour or inverse room, and nothing extra for a pure one', async () => {
+    const ai = fakeAi(), { post, close } = await serve(ai.complete);
+    try {
+        const settings = settingsWith({ who: [{ id: 'p', text: 'Wer ist Alice?', visible: true }, { id: 'n', text: 'Wer ist wo?', visible: true, place: 'where' }, { id: 'i', text: 'Wer fehlt?', visible: true, place: 'inverse' }] });
+        assert.equal((await post('/regenerate', { settings, fileIds: [], face: 'who', criterionId: 'n' })).status, 200);
+        assert.match(ai.calls.at(-2).system, /sits in the room Who \+ Where\. .*also involves Where\?/);
+        assert.match(ai.calls.at(-2).data, /"room":"Who \+ Where"/);
+        assert.equal((await post('/regenerate', { settings, fileIds: [], face: 'who', criterionId: 'i' })).status, 200);
+        assert.match(ai.calls.at(-2).system, /sits in the room Who inverse\./);
+        assert.equal((await post('/regenerate', { settings, fileIds: [], face: 'who', criterionId: 'p' })).status, 200);
+        assert.doesNotMatch(ai.calls.at(-2).system, /sits in the room/);
+        assert.doesNotMatch(ai.calls.at(-2).data, /"room"/);
+    } finally { close(); }
+});
+
+test('Regenerate tries once more when the first suggestion does not pass, before saying no question could be confirmed', async () => {
+    // The whole first attempt (its draft and its correction) only repeats the old question; the second attempt works.
+    const ai = fakeAi(); let repeats = 2, drafts = 0;
+    const once = async (system, content, options) => {
+        if (options.root !== 'checks') drafts++;
+        if (options.root !== 'checks' && repeats > 0) { repeats--; return { criteria: Object.fromEntries(FACES.map(face => [face, [{ kind: 'question', text: 'Was essen die Freunde?' }]])) }; }
+        return ai.complete(system, content, options);
+    };
+    const { post, close } = await serve(once);
+    try {
+        const settings = settingsWith({ what: [{ id: 'q1', text: 'Was essen die Freunde?', visible: true }] });
+        const r = await post('/regenerate', { settings, fileIds: [], face: 'what', criterionId: 'q1' });
+        assert.equal(r.status, 200);
+        assert.notEqual(r.body.suggestion.text, 'Was essen die Freunde?');
+        assert.equal(drafts, 3, 'two drafts in the first attempt, one in the second');
+    } finally { close(); }
+});
