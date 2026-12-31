@@ -1,33 +1,47 @@
-import { leanAzimuth, poseAt, createRuleTop, ruleTopText } from './ruleTop';
-import { leanOf } from './heavyTop';
+import { createRuleTop, motionInput, ruleTopText } from './ruleTop';
 
 const top = extra => ({ lean_deg: 20.7, lean_toward: ['How'], wobble_deg: 2.75, spin: 1.97, state: 'Untrued', strain_percent: 75, warning: false, ...extra });
+// What the server sends for a full ECS, and for the same work after the rule's stop (Will's motion reads these fields).
+const full = { loaded: 1, spin: 2, lean_deg: 15, wobble_deg: 0, stops: false, state: 'Trued', strain_percent: 0, still_empty: [] };
+const stopped = { ...full, spin: 0, wobble_deg: 20.5, stops: true, state: 'Stopped', strain_percent: 112 };
+const run = (sim, seconds) => { for (let t = 0; t < seconds; t += 0.05) sim.advance(0.05); };
 
-test('it leans the way the rule says, and circles when the loading is even', () => {
-  expect(leanAzimuth(['Where'])).toBeCloseTo(0, 6);
-  expect(leanAzimuth(['How'])).toBeCloseTo(Math.PI / 2, 6);
-  expect(leanAzimuth(['Where', 'When'])).toBeNull();
-  expect(leanAzimuth([])).toBeNull();
+test('a full ECS spins upright at its lean and does not fall', () => {
+  const sim = createRuleTop();
+  sim.show(full);
+  run(sim, 4);
+  expect(sim.lean()).toBeGreaterThan(10);
+  expect(sim.lean()).toBeLessThan(20);
+  expect(sim.falling()).toBe(false);
 });
 
-test('the lean stays within the wobble of lean_deg, and a stopped top is still at its lean, not fallen', () => {
-  for (const t of [0, 1.3, 5, 17]) {
-    const { lean, pose } = poseAt(top(), t);
-    expect(Math.abs(lean - 20.7)).toBeLessThanOrEqual(2.75 + 1e-9);
-    expect(leanOf(pose)).toBeCloseTo(lean, 4);
-  }
-  const stopped = top({ state: 'Stopped', spin: 0 });
-  expect(poseAt(stopped, 0).lean).toBe(20.7);
-  expect(poseAt(stopped, 9).pose).toEqual(poseAt(stopped, 0).pose);      // it does not move once stopped
-  const sim = createRuleTop(stopped);
-  for (let i = 0; i < 60; i++) sim.advance();
-  expect(sim.state.fallen).toBe(false);
-  expect(sim.cfg.tipAngle).toBeNull();
+test("at the rule's stop it spins two more seconds, then falls; fixing the work stands it up again", () => {
+  const sim = createRuleTop();
+  sim.show(full); run(sim, 1);
+  sim.show(stopped);
+  run(sim, 1.5);
+  expect(sim.falling()).toBe(false);                  // still spinning for two seconds
+  run(sim, 5);
+  expect(sim.falling()).toBe(true);
+  expect(sim.lean()).toBeGreaterThan(40);             // down on a side
+  sim.show(full);                                     // the student fixed the problem
+  run(sim, 2);
+  expect(sim.falling()).toBe(false);
+  expect(sim.lean()).toBeLessThan(20);
+});
+
+test('drawing never fails without a canvas, and the hidden empty rooms fall back to the report', () => {
+  const sim = createRuleTop();
+  sim.show(full);
+  expect(() => sim.paint(null)).not.toThrow();
+  expect(() => sim.paint({ getContext: () => null })).not.toThrow();
+  expect(motionInput({ report: { places_still_empty: ['Why / pure'] } }).still_empty).toEqual(['Why / pure']);
+  expect(motionInput({}).still_empty).toEqual([]);
 });
 
 test('one plain line for the student', () => {
-  expect(ruleTopText(top())).toBe('The top wobbles (strain 75%, leaning toward How?).');
-  expect(ruleTopText(top({ warning: true, strain_percent: 85 }))).toMatch(/close to stopping/);
+  expect(ruleTopText(top())).toBe('The top wobbles (strain 75%, heavier toward How?).');
+  expect(ruleTopText(top({ warning: true, strain_percent: 85 }))).toMatch(/close to falling/);
   expect(ruleTopText(top({ state: 'Trued', strain_percent: 0, lean_toward: [] }))).toBe('The top spins true (strain 0%).');
-  expect(ruleTopText(top({ state: 'Stopped', strain_percent: 120 }))).toMatch(/^The top has stopped/);
+  expect(ruleTopText(top({ state: 'Stopped', strain_percent: 120 }))).toMatch(/^The top lost its spin and fell .*Fix them and it stands up again\.$/);
 });

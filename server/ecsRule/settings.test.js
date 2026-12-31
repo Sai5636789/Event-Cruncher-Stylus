@@ -7,9 +7,11 @@ test('no settings means the defaults; known values are kept', () => {
     assert.deepEqual(normalizeSpinSettings(undefined), SPIN_DEFAULTS);
     assert.equal(normalizeSpinSettings({ spinFactor: 1.3 }).spinFactor, 1.3);
     assert.equal(normalizeSpinSettings({ spinFactor: 1.3 }).tipAngle, 45);
+    assert.equal(normalizeSpinSettings({}).wobbleSensitivity, 3);
+    assert.equal(normalizeSpinSettings({ wobbleSensitivity: 5 }).wobbleSensitivity, 5);
 });
 test('out-of-range, unknown or mistyped settings are rejected', () => {
-    for (const bad of [{ spinFactor: 5 }, { spinFactor: 0.1 }, { tipAngle: 90 }, { knockSize: 1 }, { partialAsMass: 2 }, { showMeter: 'yes' }, { speed: 0 }, { speed: 9 }, { speed: '2' }, { surprise: 1 }, [], 'x', { spinFactor: NaN }, { spinFactor: '1' }])
+    for (const bad of [{ spinFactor: 5 }, { spinFactor: 0.1 }, { tipAngle: 90 }, { knockSize: 1 }, { partialAsMass: 2 }, { showMeter: 'yes' }, { speed: 0 }, { speed: 9 }, { speed: '2' }, { surprise: 1 }, [], 'x', { spinFactor: NaN }, { spinFactor: '1' }, { wobbleSensitivity: 0 }, { wobbleSensitivity: 6 }, { wobbleSensitivity: 2.5 }, { wobbleSensitivity: '3' }])
         assert.equal(normalizeSpinSettings(bad), null, JSON.stringify(bad));
 });
 test('Rule OFF counts: done is a link, missing and wrong are mass, wrong is also a knock', () => {

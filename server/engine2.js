@@ -126,7 +126,8 @@ function roomsMessage(faces, items, most = 3) {
 async function withTop(result, assignment) {
     if (!result || assignment?.rule === 'on') return result;
     const rows = result.items.map(row => ({ face: row.face, place: row.place || 'pure', verdict: row.verdict, wrongFacts: row.wrongFacts }));
-    return { ...result, top: await topFor(rows, assignment?.settings?.severity ?? result.assignment?.settings?.severity) };
+    const settings = assignment?.settings || result.assignment?.settings || {};
+    return { ...result, top: await topFor(rows, settings.severity, settings.wobbleSensitivity) };
 }
 
 function createJudge(env = process.env) {

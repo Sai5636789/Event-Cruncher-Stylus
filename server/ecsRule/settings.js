@@ -11,6 +11,7 @@ const SPIN_DEFAULTS = Object.freeze({
     oneSidedMass: 0,     // Rule ON: mass added by a contested question shown on ONE side only (always a gap in the log; mass is optional)
     level: 1,            // Rule ON: question level. 1 = cube (32 questions), 2 = + dodecahedron (52), 3 = + icosahedron (64)
     weights: 'off',      // Rule ON: mass weights by solid. off · golden (dodecahedron φ², icosahedron φ) · shared (golden, scaled to the question count)
+    wobbleSensitivity: 3, // Rule OFF: how strongly each empty room and wrong fact makes the top wobble, 1 gentle .. 5 strong (3 = as before). Never changes when it falls
     severity: 3,         // Rule OFF: strictness of the 36-room rule (scube36), 1 very forgiving .. 5 very strict: how many wrong facts and how much lopsidedness stop the top
     massCount: 'equal',  // Rule ON: equal (every room counts the same) · position (a contradiction counts by its distance from the Who/What axis)
     // Student outputs: what students in this course can make. Display only (they never lock the assignment).
@@ -40,7 +41,7 @@ const reportDetailOf = settings => (settings?.outputReport === false ? 'off' : R
 const WEIGHT_MODES = ['off', 'golden', 'shared'];
 const MASS_COUNTS = ['equal', 'position'];
 const RULES = ['off', 'on'];
-const RANGES = { spinFactor: [0.5, 2], tipAngle: [30, 60], knockSize: [0.02, 0.2], partialAsMass: [0, 1], speed: [0.5, 4], bothSidesMass: [0, 1], oneSidedMass: [0, 1], level: [1, 3], severity: [1, 5] };
+const RANGES = { spinFactor: [0.5, 2], tipAngle: [30, 60], knockSize: [0.02, 0.2], partialAsMass: [0, 1], speed: [0.5, 4], bothSidesMass: [0, 1], oneSidedMass: [0, 1], level: [1, 3], severity: [1, 5], wobbleSensitivity: [1, 5] };
 
 // Returns a clean settings object, or null when anything is outside its range or unknown.
 function normalizeSpinSettings(value) {
@@ -51,7 +52,7 @@ function normalizeSpinSettings(value) {
     for (const [key, [lo, hi]] of Object.entries(RANGES)) {
         if (typeof out[key] !== 'number' || !Number.isFinite(out[key]) || out[key] < lo || out[key] > hi) return null;
     }
-    if (typeof out.showMeter !== 'boolean' || !Number.isInteger(out.level) || !Number.isInteger(out.severity) || !WEIGHT_MODES.includes(out.weights) || !MASS_COUNTS.includes(out.massCount)) return null;
+    if (typeof out.showMeter !== 'boolean' || !Number.isInteger(out.level) || !Number.isInteger(out.severity) || !Number.isInteger(out.wobbleSensitivity) || !WEIGHT_MODES.includes(out.weights) || !MASS_COUNTS.includes(out.massCount)) return null;
     if (OUTPUT_KEYS.some(key => typeof out[key] !== 'boolean')) return null;
     // Report Part 1 and the older report switch say the same thing. The admin page sends both, always agreeing.
     // When they disagree (a client that changes only the switch, on top of saved settings), the switch decides on or off

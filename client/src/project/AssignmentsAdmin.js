@@ -4,7 +4,9 @@ import { typeName } from './SimulationTypeMenu';
 
 // Will Hasty's five levels (scube36.py LEVELS).
 const SEVERITIES = [[1, 'very forgiving'], [2, 'forgiving'], [3, 'moderate'], [4, 'strict'], [5, 'very strict']];
-const DEFAULTS = { spinFactor: 1, tipAngle: 45, knockSize: 0.08, showMeter: true, speed: 2, partialAsMass: 0.5, severity: 3, bothSidesMass: 0, oneSidedMass: 0, level: 1, weights: 'off', massCount: 'equal', outputPptx: true, outputMp4: false, outputReport: true, reportDetail: 'full', outputRecording: true, outputMp4AllRecorded: false };
+// Rule OFF: Will Hasty's wobble dial (spin_physics.py). Each empty room and wrong fact wobbles ×0.5, ×0.75, ×1, ×1.5 or ×2.
+const WOBBLES = [[1, 'gentle'], [2, 'softer'], [3, 'as the rule was'], [4, 'stronger'], [5, 'strong']];
+const DEFAULTS = { spinFactor: 1, tipAngle: 45, knockSize: 0.08, showMeter: true, speed: 2, partialAsMass: 0.5, severity: 3, wobbleSensitivity: 3, bothSidesMass: 0, oneSidedMass: 0, level: 1, weights: 'off', massCount: 'equal', outputPptx: true, outputMp4: false, outputReport: true, reportDetail: 'full', outputRecording: true, outputMp4AllRecorded: false };
 // Rule ON question levels and mass weights (see server/ecsRule/questions.js and weights.js). Uncalibrated options, not decisions.
 const LEVELS = [[1, 'Level 1: cube (32 questions: 14 contradiction, 18 complementarity)'], [2, 'Level 2: + dodecahedron (52 questions: 26 + 26)'], [3, 'Level 3: + icosahedron (64 questions: 38 + 26)']];
 const WEIGHTS = [['off', 'Off: every contradiction counts 1'], ['golden', 'Golden ratio: dodecahedron questions φ² = 2.618, icosahedron φ = 1.618'],
@@ -82,7 +84,7 @@ export default function AssignmentsAdmin({ disabled, onChange, reloadKey }) {
       <p>Each assignment sets whether the ECS Rule is <strong>ON</strong> (historical simulations: questions by the room-address rule, checked against the corpus map) or <strong>OFF</strong> (German skits: your own questions, checked by Engine 2 and weighed by the 36-room rule), plus the spin settings. Each student chooses their course once, the first time they open ECS; after that they only see that course. To change it they send a request, which you accept or reject under Course change requests.</p>
       {list === null ? <p>Loading…</p> : !list.length ? <p>No assignments yet. Drafts without one run with the defaults (Rule OFF).</p> : <ul>
         {list.map(row => <li key={row.id}>
-          <strong>{row.name}</strong> · {typeName(row.settings.simulationType)} · Rule {row.rule.toUpperCase()} · {outputsText(row.settings)}{row.rule === 'on' ? ` · level ${row.settings.level || 1}${(row.settings.weights || 'off') !== 'off' ? ` · weights ${row.settings.weights}` : ''}` : ''}{row.rule === 'on' ? ` · spin factor ${row.settings.spinFactor} · tip ${row.settings.tipAngle}°` : ` · strictness ${row.settings.severity ?? 3}`} · meter {row.settings.showMeter ? 'shown' : 'hidden'} · version {row.version}{row.locked ? ` (locked: ${row.drafts} draft${row.drafts === 1 ? '' : 's'} started)` : ' (open to changes)'}{' '}
+          <strong>{row.name}</strong> · {typeName(row.settings.simulationType)} · Rule {row.rule.toUpperCase()} · {outputsText(row.settings)}{row.rule === 'on' ? ` · level ${row.settings.level || 1}${(row.settings.weights || 'off') !== 'off' ? ` · weights ${row.settings.weights}` : ''}` : ''}{row.rule === 'on' ? ` · spin factor ${row.settings.spinFactor} · tip ${row.settings.tipAngle}°` : ` · strictness ${row.settings.severity ?? 3} · wobble ${row.settings.wobbleSensitivity ?? 3}`} · meter {row.settings.showMeter ? 'shown' : 'hidden'} · version {row.version}{row.locked ? ` (locked: ${row.drafts} draft${row.drafts === 1 ? '' : 's'} started)` : ' (open to changes)'}{' '}
           {row.locked && <><button type="button" disabled={locked} onClick={() => newVersion(row)}>Start new version</button>{' '}</>}
           <button type="button" disabled={locked} onClick={() => { setForm({ ...row, settings: { ...DEFAULTS, ...row.settings, reportDetail: detailOf({ ...DEFAULTS, ...row.settings }) }, requirements: { ...noRequirements(), ...row.requirements } }); setMessage(''); }}>Edit</button>{' '}
           <button type="button" disabled={locked} onClick={() => remove(row)}>Remove</button>
@@ -114,7 +116,10 @@ export default function AssignmentsAdmin({ disabled, onChange, reloadKey }) {
           {/* Rule OFF runs Will Hasty's 36-room rule (server/ecsRule/scube36): one strictness level replaces the physics sliders. */}
           <label>Strictness of the top <select value={form.settings.severity ?? 3} aria-describedby="hood-severity-note" onChange={event => setSetting('severity', Number(event.target.value))}>
             {SEVERITIES.map(([value, text]) => <option key={value} value={value}>{value} · {text}</option>)}</select></label>
-          <p className="hood-note" id="hood-severity-note">How many wrong facts and how much lopsided work the top tolerates before it stops. Empty rooms only make it wobble. A room is filled when every question in it is answered (partly counts, missing does not), so spread the criteria over the rooms in the 5W1H Criteria card.</p>
+          <p className="hood-note" id="hood-severity-note">How many wrong facts and how much lopsided work the top tolerates before it loses its spin and falls. Empty rooms only make it wobble. A room is filled when every question in it is answered (partly counts, missing does not), so spread the criteria over the rooms in the 5W1H Criteria card.</p>
+          <label>Wobble of the top <select value={form.settings.wobbleSensitivity ?? 3} aria-describedby="hood-wobble-note" onChange={event => setSetting('wobbleSensitivity', Number(event.target.value))}>
+            {WOBBLES.map(([value, text]) => <option key={value} value={value}>{value} · {text}</option>)}</select></label>
+          <p className="hood-note" id="hood-wobble-note">How strongly each empty room and wrong fact makes the top wobble. 3 is the rule as it was. It never changes when the top falls: that is the strictness above.</p>
         </> : <>
           {slider('spinFactor', 'Spin factor', 0.5, 2, 0.1, v => v.toFixed(1))}
           {slider('tipAngle', 'Tip angle (degrees)', 30, 60, 1)}

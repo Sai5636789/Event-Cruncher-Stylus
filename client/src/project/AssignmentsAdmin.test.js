@@ -87,7 +87,7 @@ test('Student outputs sit under the rule: MP4 can be switched on; turning the Po
   expect(posted.settings).toMatchObject({ outputPptx: false, outputMp4: false, outputReport: false, reportDetail: 'off', outputMp4AllRecorded: false });
 });
 
-test('Rule OFF has one Strictness level (the 36-room rule) instead of the physics sliders; Rule ON keeps them', async () => {
+test('Rule OFF has Strictness and the wobble dial (the 36-room rule) instead of the physics sliders; Rule ON keeps them', async () => {
   let posted;
   global.fetch = jest.fn((url, options) => {
     if (options.method === 'POST') { posted = JSON.parse(options.body); return reply({ assignment: { id: 'x', version: 1 } }); }
@@ -98,11 +98,15 @@ test('Rule OFF has one Strictness level (the 36-room rule) instead of the physic
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'German skit' } });
   expect(screen.queryByLabelText(/Tip angle/)).toBeNull();
   fireEvent.change(screen.getByLabelText('Strictness of the top'), { target: { value: '5' } });
+  expect(screen.getByLabelText('Wobble of the top').value).toBe('3');
+  fireEvent.change(screen.getByLabelText('Wobble of the top'), { target: { value: '1' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save assignment' }));
   await waitFor(() => expect(posted).toBeTruthy());
   expect(posted.settings.severity).toBe(5);
+  expect(posted.settings.wobbleSensitivity).toBe(1);
   fireEvent.click(await screen.findByRole('button', { name: 'New assignment' }));
   fireEvent.click(screen.getByLabelText(/ON: historical simulations/));
   expect(screen.getByLabelText(/Tip angle/)).toBeTruthy();
   expect(screen.queryByLabelText('Strictness of the top')).toBeNull();
+  expect(screen.queryByLabelText('Wobble of the top')).toBeNull();
 });

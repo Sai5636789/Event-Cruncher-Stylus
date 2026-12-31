@@ -29,6 +29,19 @@
     "extends": [
       "react-app",
       "react-app/jest"
+    ],
+    "overrides": [
+      {
+        "files": [
+          "src/spin/ecs.js"
+        ],
+        "env": {
+          "es2020": true
+        },
+        "rules": {
+          "strict": "off"
+        }
+      }
     ]
   },
   "browserslist": {

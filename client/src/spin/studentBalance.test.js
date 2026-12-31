@@ -42,5 +42,5 @@ test("Rule OFF with Will Hasty's 36-room rule: the top's strain and wobble set t
   expect(untrueFromBalance(state)).toBeCloseTo(0.4, 6);
   expect(untrueFromBalance({ top: { ...top, state: 'Stopped' } })).toBe(1);
   expect(untrueFromBalance({ top: { ...top, state: 'Trued' } })).toBe(0);
-  expect(balanceText(state)).toBe('The top wobbles (strain 40%, leaning toward How?). From your last worksheet check.');
+  expect(balanceText(state)).toBe('The top wobbles (strain 40%, heavier toward How?). From your last worksheet check.');
 });

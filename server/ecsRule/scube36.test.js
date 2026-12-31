@@ -69,6 +69,18 @@ test('severity decides when wrong facts stop the top', async () => {
     assert.notStrictEqual(forgiving.state, 'Stopped');
 });
 
+test("the instructor's wobble dial (Will's judge()): it scales the wobble of each wrong fact and gap, never when it stops", async () => {
+    // Will's example: a full ECS with three wrong facts wobbles 3.2 degrees at level 1, 5.5 at level 3 and 10.0 at level 5.
+    const rows = allDone(); rows[0] = { face: 'who', verdict: 'wrong', wrongFacts: 3 };
+    const tops = await Promise.all([1, 3, 5].map(level => topFor(rows, 3, level)));
+    assert.deepStrictEqual(tops.map(top => top.wobble_deg), [3.25, 5.5, 10]);
+    assert.ok(tops.every(top => top.strain_percent === tops[0].strain_percent && top.stops === tops[0].stops));
+    assert.deepStrictEqual(await topFor(rows, 3), tops[1]);                       // no dial = level 3, the rule as it was
+    assert.strictEqual(ruleInput(rows, 3, 9).settings.wobble_sensitivity, 3);     // out of range falls back to 3
+    const many = allDone(); many[0] = { face: 'who', verdict: 'wrong', wrongFacts: 13 };
+    for (const level of [1, 5]) assert.strictEqual((await topFor(many, 3, level)).stops, true);
+});
+
 test('the report is filtered by Report Part 1', async () => {
     const rows = allDone(); rows[1] = { face: 'what', verdict: 'wrong' }; rows[4].verdict = 'missing';
     const top = await topFor(rows, 3);
