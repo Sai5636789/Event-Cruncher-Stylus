@@ -13,13 +13,13 @@ const settingsWith = criteria => ({
 });
 
 // A stand-in for Engine 1. It writes for every face (as a careless model might) and its review confirms every entry.
-function fakeAi({ firstQuestion } = {}) {
+function fakeAi({ firstQuestion, categoriesOf = face => [face] } = {}) {
     const calls = [];
     const complete = async (system, content, options = {}) => {
         calls.push({ system, root: options.root, data: content.filter(part => part.type === 'text').map(part => part.text).join('\n') });
         if (options.root === 'checks') {
             const { criteria } = JSON.parse(content[0].text);
-            return { checks: Object.fromEntries(FACES.map(face => [face, criteria[face].map(row => ({ categories: [face], kind: row.kind, reason: 'ok' }))])) };
+            return { checks: Object.fromEntries(FACES.map(face => [face, criteria[face].map(row => ({ categories: categoriesOf(face, row), kind: row.kind, reason: 'ok' }))])) };
         }
         return { criteria: Object.fromEntries(FACES.map(face => [face, [
             ...(firstQuestion ? [{ kind: 'question', text: firstQuestion }] : []),
@@ -124,10 +124,15 @@ test('a refused Generate or Regenerate never reaches the AI line, so it uses up 
 });
 
 test('Regenerate tells Engine 1 the room of a criterion in a neighbour or inverse room, and nothing extra for a pure one', async () => {
-    const ai = fakeAi(), { post, close } = await serve(ai.complete);
+    // The review sees a neighbour-room entry as its two faces, as a correct Who + Where question is.
+    const ai = fakeAi({ categoriesOf: face => (ai.room ? [face, ai.room] : [face]) });
+    const { post, close } = await serve(ai.complete);
     try {
         const settings = settingsWith({ who: [{ id: 'p', text: 'Wer ist Alice?', visible: true }, { id: 'n', text: 'Wer ist wo?', visible: true, place: 'where' }, { id: 'i', text: 'Wer fehlt?', visible: true, place: 'inverse' }] });
+        ai.room = 'where';
         assert.equal((await post('/regenerate', { settings, fileIds: [], face: 'who', criterionId: 'n' })).status, 200);
+        assert.match(ai.calls.at(-2).system, /Room exception: every WHO entry here sits in the WHO \+ WHERE room/);
+        ai.room = null;
         assert.match(ai.calls.at(-2).system, /sits in the room Who \+ Where\. .*also involves Where\?/);
         assert.match(ai.calls.at(-2).data, /"room":"Who \+ Where"/);
         assert.equal((await post('/regenerate', { settings, fileIds: [], face: 'who', criterionId: 'i' })).status, 200);
@@ -154,4 +159,22 @@ test('Regenerate tries once more when the first suggestion does not pass, before
         assert.notEqual(r.body.suggestion.text, 'Was essen die Freunde?');
         assert.equal(drafts, 3, 'two drafts in the first attempt, one in the second');
     } finally { close(); }
+});
+
+test('a paired room keeps its pair: a Who + Why replacement passes, a plain Who one is not offered for that room', async () => {
+    const settings = settingsWith({ who: [{ id: 'ww', text: 'Wer kommt und warum?', visible: true, place: 'why' }, { id: 'p', text: 'Wer ist Alice?', visible: true }] });
+    let ai = fakeAi({ categoriesOf: face => (face === 'who' ? ['why', 'who'] : [face]) });
+    let served = await serve(ai.complete);
+    try {
+        let r = await served.post('/regenerate', { settings, fileIds: [], face: 'who', criterionId: 'ww' });
+        assert.equal(r.status, 200, 'a Who + Why entry fits the Who + Why room');
+        r = await served.post('/regenerate', { settings, fileIds: [], face: 'who', criterionId: 'p' });
+        assert.equal(r.status, 422, 'the same mixed entry is still refused for a pure Who criterion');
+    } finally { served.close(); }
+    ai = fakeAi();   // the review sees only Who
+    served = await serve(ai.complete);
+    try {
+        const r = await served.post('/regenerate', { settings, fileIds: [], face: 'who', criterionId: 'ww' });
+        assert.equal(r.status, 422, 'a plain Who entry does not fit the Who + Why room');
+    } finally { served.close(); }
 });

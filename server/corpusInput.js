@@ -250,7 +250,7 @@ function installCorpusInput(app, db, guard, normalizeSettings, complete, faces, 
             for (let attempt = 0; attempt < 2 && !row; attempt++) {
                 try {
                     const reviewed = await generateCategorizedCriteria(system, content, counts, requestComplete,
-                        { faces: [face], avoid: { [face]: settings.criteria[face].map(entry => entry.text).filter(text => text.trim()) } });
+                        { faces: [face], avoid: { [face]: settings.criteria[face].map(entry => entry.text).filter(text => text.trim()) }, rooms: { [face]: old.place } });
                     row = reviewed.criteria[face][0];
                 } catch (error) { if (!(error instanceof CriteriaCategoryError)) throw error; }
             }

@@ -47,7 +47,11 @@ function selectCandidates(result, countsFor, accepted, avoid = {}) {
     return candidates;
 }
 
-async function reviewCategories(criteria, complete) {
+// The categories an entry of this face must have: the face alone, or (Rule OFF, a paired room) the face and its pair.
+const expectedOf = (face, rooms = {}) => (rooms[face] && FACES.includes(rooms[face]) && rooms[face] !== face ? [face, rooms[face]] : [face]);
+const sameSet = (a, b) => a.length === b.length && b.every(item => a.includes(item));
+
+async function reviewCategories(criteria, complete, rooms = {}) {
     const failures = [];
     if (!Object.values(criteria).some(rows => rows.length)) return failures;
     const audit = await complete(
@@ -62,7 +66,7 @@ Return JSON only: {"checks":{"who":[{"categories":["who"],"kind":"question","rea
             continue;
         }
         checks.forEach((check, index) => {
-            if (!Array.isArray(check?.categories) || check.categories.length !== 1 || check.categories[0] !== face || check.kind !== criteria[face][index].kind) {
+            if (!Array.isArray(check?.categories) || !sameSet(check.categories, expectedOf(face, rooms)) || check.kind !== criteria[face][index].kind) {
                 failures.push({ face, index, reason: typeof check?.reason === 'string' ? check.reason.slice(0, 300) : 'Category could not be confirmed.' });
             }
         });
@@ -78,6 +82,9 @@ async function generateCategorizedCriteria(system, content, counts, complete, op
     const countsFor = face => (only.includes(face) ? counts : none);
     const total = counts.questions + counts.descriptions;
     const avoid = options.avoid || {};
+    // options.rooms: { face: otherFace } for a criterion in a paired room (Rule OFF), which must combine exactly those two.
+    const rooms = Object.fromEntries(Object.entries(options.rooms || {}).filter(([face, place]) => only.includes(face) && expectedOf(face, { [face]: place }).length === 2));
+    const roomRules = Object.entries(rooms).map(([face, place]) => `\nRoom exception: every ${face.toUpperCase()} entry here sits in the ${face.toUpperCase()} + ${place.toUpperCase()} room. It must combine exactly two dimensions, ${face.toUpperCase()} first and ${place.toUpperCase()} too, so a student answers both together. For these entries this exception replaces the one-dimension rule and takes precedence over it.`).join('');
     if (only.length < FACES.length || Object.values(avoid).some(rows => rows.length)) {
         content = [...content, { type: 'text', text: JSON.stringify({
             fillOnly: only, returnEmptyFor: FACES.filter(face => !only.includes(face)),
@@ -88,7 +95,7 @@ async function generateCategorizedCriteria(system, content, counts, complete, op
         try { return await complete(system, content, { root: stage === 'category review' ? 'checks' : 'criteria', counts }); }
         catch (error) { error.criteriaStage = stage; throw error; }
     };
-    const instructions = `${system}\nQuestions must ask for information and end in exactly one question mark. Descriptions must be complete declarative statements, never questions or instructions, and contain no question marks. Do not relabel a third question as a description.\n\nMandatory worksheet category rules:\n${CATEGORY_RULES}`;
+    const instructions = `${system}\nQuestions must ask for information and end in exactly one question mark. Descriptions must be complete declarative statements, never questions or instructions, and contain no question marks. Do not relabel a third question as a description.\n\nMandatory worksheet category rules:\n${CATEGORY_RULES}${roomRules}`;
     const accepted = emptyCriteria();
     const partial = reason => ({ criteria: accepted, notices: [reason, ...only.filter(face => accepted[face].length < total).map(face => `${face[0].toUpperCase() + face.slice(1)}: ${accepted[face].length} of ${total} suggestions passed review. Unreviewed suggestions were withheld; add criteria manually or try generation again.`)] });
     let raw = await call('draft generation', instructions, content);
@@ -96,7 +103,7 @@ async function generateCategorizedCriteria(system, content, counts, complete, op
     for (let round = 0; round < 2; round++) {
         const candidates = selectCandidates(raw, countsFor, accepted, avoid);
         let rejected;
-        try { rejected = await reviewCategories(candidates, (system, content) => call('category review', system, content)); }
+        try { rejected = await reviewCategories(candidates, (system, content) => call('category review', system, content), rooms); }
         catch (error) {
             if (!Object.values(accepted).some(rows => rows.length)) throw error;
             return partial('The additional category review could not finish. Only previously verified suggestions are shown.');
