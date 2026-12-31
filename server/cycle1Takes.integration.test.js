@@ -193,3 +193,16 @@ test('clearing the skit removes its takes and their files', { skip: !enabled }, 
     const [rows] = await db.execute('SELECT COUNT(*) AS n FROM cycle1_takes');
     assert.equal(rows[0].n, 0);
 });
+
+test('a narrative course cannot make a skit: Spin is refused before anything is stored or Engine 1 is asked', { skip: !enabled }, async () => {
+    const [before] = await db.query('SELECT (SELECT COUNT(*) FROM cycle1_projects) AS projects, (SELECT COUNT(*) FROM cycle1_operations) AS operations');
+    courseSettings = { simulationType: 1 };
+    try {
+        for (const tab of [TAB, randomUUID()]) {          // the draft that has a skit, and a new one
+            const r = await call('POST', '/api/cycle1/spin', { body: { requestId: randomUUID() }, tab });
+            assert.equal(r.status, 403); assert.equal(r.body.code, 'OUTPUT_OFF'); assert.match(r.body.error, /narrative/);
+        }
+    } finally { courseSettings = {}; }
+    const [after] = await db.query('SELECT (SELECT COUNT(*) FROM cycle1_projects) AS projects, (SELECT COUNT(*) FROM cycle1_operations) AS operations');
+    assert.deepEqual(after, before);
+});

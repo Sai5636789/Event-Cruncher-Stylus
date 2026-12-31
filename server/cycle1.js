@@ -376,6 +376,10 @@ function installCycle1(app, db, authenticate, loadSettings, protection, options 
     app.get('/api/cycle1/projects/:projectId', route(async (req, res) => res.json(await summary(await project(req)))));
     app.post('/api/cycle1/spin', recordingContext, ...(protection?.ai || []), route(async (req, res) => {
         const key = req.body.requestId; if (!UUID.test(key || '')) problem(400, 'Spin needs a valid request ID.');
+        // A narrative course has no skit: refuse before anything is stored or Engine 1 is asked (its Spin is /api/narrative/spin).
+        if (options.assignmentFor && outputsOf((await options.assignmentFor(req.workspaceUser, req.recordingContext)).settings).type !== 2) {
+            const error = new Error('This course makes a narrative, not a skit. Use the narrative Spin.'); error.status = 403; error.code = 'OUTPUT_OFF'; throw error;
+        }
         const [prior] = await db.execute('SELECT * FROM cycle1_operations WHERE workspace_id = ? AND request_id = ?', [req.workspaceUser, key]);
         if (prior[0]?.state === 'complete') return res.json(await summary(await project(req, prior[0].project_id)));
         if (prior[0]?.state === 'running') {
