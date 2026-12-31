@@ -9,7 +9,6 @@ jest.mock('./levels/BinaryLevel', () => () => <p>binary level</p>);
 jest.mock('./levels/TetrahedralLevel', () => () => <p>tetrahedral level</p>);
 jest.mock('./levels/Cosmos', () => () => <p>cosmos level</p>);
 jest.mock('./levels/CubicLevel', () => () => <p>cubic level</p>);
-jest.mock('./levels/Navigator', () => () => <p>navigator level</p>);
 jest.mock('./project/UnderTheHood', () => () => <p>admin dashboard</p>);
 
 test('the root URL shows the True Digital Poiesis landing page', () => {

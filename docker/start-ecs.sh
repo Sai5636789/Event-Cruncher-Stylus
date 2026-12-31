@@ -11,7 +11,7 @@ cd "$repo_root"
 server_env_path="$repo_root/server/server.env"
 if [[ ! -f "$server_env_path" ]]; then
   touch "$server_env_path"
-  echo "Created empty server/server.env. Add NAVIGATOR_TOOLKIT_API_KEY and NAVIGATOR_CLAUDE_API_KEY there for AI features."
+  echo "Created empty server/server.env. Add NAVIGATOR_CLAUDE_API_KEY there for AI features."
 fi
 
 # Load repo-root .env (see .env.example) so ports/URLs printed below match

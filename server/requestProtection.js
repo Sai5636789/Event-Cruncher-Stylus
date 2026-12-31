@@ -1,5 +1,5 @@
 const { createHash } = require('node:crypto');
-const AI_PATHS = ['/api/navigator-chat', '/api/face-validation', '/api/wobble-evaluate', '/api/generate-video', '/api/simulate', '/api/anthropic'];
+const AI_PATHS = ['/api/face-validation', '/api/wobble-evaluate', '/api/generate-video', '/api/simulate', '/api/anthropic'];
 const { createFairQueue, QueueWait } = require('./fairQueue');
 // Sized for a class of about 100 students working at the same time; every value can be changed with ECS_LIMIT_<NAME>
 // (for example ECS_LIMIT_AI_COURSE_DAY=5000). Four kinds of work, each with its own budget and its own line:
@@ -151,9 +151,8 @@ function createRequestProtection(db, options = {}) {
 }
 function validateAiBody(req, res, next) {
     const route = req.originalUrl.split('?')[0];
-    if (route === '/api/navigator-chat' && req.is('multipart/form-data')) return next();
     if (!req.is('application/json')) return res.status(415).json({ error: 'Send a JSON request.' });
-    if (['/api/anthropic', '/api/navigator-chat'].includes(route)) {
+    if (route === '/api/anthropic') {
         if (typeof req.body?.prompt !== 'string' || !req.body.prompt.trim() || req.body.prompt.length > 16000) return res.status(400).json({ error: 'Enter a prompt of up to 16,000 characters.' });
     } else {
         const faces = req.body?.faceTexts;

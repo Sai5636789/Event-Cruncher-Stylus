@@ -2,7 +2,6 @@ const multer = require('multer');
 const MB = 1024 * 1024;
 const PROFILES = {
     files: { fileSize: 10 * MB, total: 25 * MB, files: 10, fields: 8 },
-    navigator: { fileSize: 10 * MB, total: 15 * MB, files: 5, fields: 8 },
     audio: { fileSize: 20 * MB, total: 40 * MB, files: 2, fields: 16 },
     corpus: { fileSize: 10 * MB, total: 10 * MB, files: 1, fields: 4 },
 };

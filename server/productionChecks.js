@@ -47,7 +47,6 @@ function checkConfig(env = process.env) {
 
     // Optional features: say so, rather than failing later in front of a student.
     if (!env.NAVIGATOR_CLAUDE_API_KEY) warnings.push('NAVIGATOR_CLAUDE_API_KEY is not set: AI evaluation, simulation and Cycle 1 generation will be unavailable.');
-    if (!env.NAVIGATOR_TOOLKIT_API_KEY) warnings.push('NAVIGATOR_TOOLKIT_API_KEY is not set: the Navigator chat will be unavailable.');
     return { errors, warnings, production };
 }
 

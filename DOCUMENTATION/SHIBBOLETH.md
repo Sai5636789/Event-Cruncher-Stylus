@@ -44,7 +44,7 @@ secret values printed) unless all of these hold. Development machines are not he
 | `ECS_LOCAL_ADMIN` | Must not be `true`. |
 | `ECS_BIND_HOST` | Must be set deliberately, e.g. `127.0.0.1` or the private address the proxy connects to. `0.0.0.0` is allowed but warns, because only the trusted proxy may reach this port. |
 
-Missing `NAVIGATOR_CLAUDE_API_KEY` / `NAVIGATOR_TOOLKIT_API_KEY` only produce warnings (the AI features
+A missing `NAVIGATOR_CLAUDE_API_KEY` only produces a warning (the AI features
 are then unavailable). If production cannot connect to MySQL at startup the process exits, so the host
 restarts it or raises an alert instead of serving errors. A dedicated MySQL 8 user cannot log in over
 plain TCP with the default `caching_sha2_password`, which is another reason to use `MYSQL_SSL=true`.
@@ -214,7 +214,7 @@ or fix unrelated dependency/upload-limit findings.
 
 ## AI and upload resource protection
 
-All six student AI endpoints (`navigator-chat`, `face-validation`, `wobble-evaluate`,
+All five student AI endpoints (`face-validation`, `wobble-evaluate`,
 `generate-video`, `simulate`, and `anthropic`) now require the same authenticated
 workspace as worksheet/recording requests. Authentication runs before multipart
 parsing and before any provider call. Development sign-in is a local-development
@@ -289,7 +289,6 @@ next storage cleanup, which also clears drafts deleted before this existed.
 | Upload | Per file | Combined file bytes | File count |
 | --- | --- | --- | --- |
 | Worksheet/description attachments | 10 MiB | 25 MiB | 10 |
-| Navigator attachments | 10 MiB | 15 MiB | 5 |
 | Recording audio (including an Original/Retake pair) | 20 MiB | 40 MiB | 2 |
 | Corpus upload | 10 MiB | 10 MiB | 1 |
 
@@ -302,7 +301,7 @@ Compressed HTTP request bodies are rejected. Standard JSON retains its 100 KiB
 limit; Recording Space draft JSON retains its existing 2 MiB limit.
 
 ZIP/Office attachments are checked before extraction: at most 400 entries,
-10 MiB per expanded entry, a shared 30 MiB expansion budget per Navigator request,
+10 MiB per expanded entry, a shared 30 MiB expansion budget per request,
 and limited nesting. Both declared lengths and actual bounded inflation are
 checked; executable-prefix, encrypted, ZIP64, and unsupported-compression archives
 are not accepted for AI extraction. Existing corpus documents are checked again

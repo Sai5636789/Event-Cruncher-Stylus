@@ -135,7 +135,6 @@
 
   "instruction_msg": "这是已翻译的应用程序！",
   "welcome_msg": "欢迎！",
-  "NavigatorAI": "导航员 AI",
   "speechActs": {
     "speaker": "说话者",
     "utterance": "言语行为",

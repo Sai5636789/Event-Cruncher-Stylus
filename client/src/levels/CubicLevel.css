@@ -460,33 +460,6 @@ html, body {
 }
 
 
-/* NAVIGATOR AI BUTTON */
-.nav-ai-button {
-  position: fixed;
-  bottom: 45px;
-  right: 145px;
-  background: white;
-  border: none;
-  padding: 0;
-  cursor: pointer;
-  z-index: 1000;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-
-  transition: transform 0.15s ease;
-}
-
-.nav-ai-image {
-  height: 50px;
-  width: auto;
-  display: block;
-}
-
-.nav-ai-button:hover {
-  transform: translateY(-6px);
-}
-
 /* DEFAULT INSTRUCTIONS TEXT BOX */
 .di-textbox {
   width: 100%;

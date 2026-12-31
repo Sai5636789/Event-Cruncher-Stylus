@@ -9,7 +9,7 @@ Set-Location $repoRoot
 $serverEnvPath = Join-Path $repoRoot "server\server.env"
 if (-not (Test-Path $serverEnvPath)) {
     New-Item -ItemType File -Path $serverEnvPath | Out-Null
-    Write-Host "Created empty server\server.env. Add NAVIGATOR_TOOLKIT_API_KEY and NAVIGATOR_CLAUDE_API_KEY there for AI features."
+    Write-Host "Created empty server\server.env. Add NAVIGATOR_CLAUDE_API_KEY there for AI features."
 }
 
 # Load repo-root .env (see .env.example) so ports/URLs printed below match

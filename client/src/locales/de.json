@@ -135,7 +135,6 @@
 
   "instruction_msg": "Diese App ist übersetzt!",
   "welcome_msg": "Willkommen!",
-  "NavigatorAI": "Navigator KI",
   "speechActs": {
     "speaker": "Sprecher",
     "utterance": "Sprechakt",

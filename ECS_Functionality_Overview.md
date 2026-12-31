@@ -102,7 +102,7 @@ The primary editing area for each cube face:
 
 Files can be attached to any cube face workspace, short description, or long description. The system is format-agnostic:
 
-- **Accepted types**: Any file format the browser's file picker allows. The Navigator AI explicitly supports `.zip`, `.xlsx`, `.csv`, `.jpg`, `.png`, `.pdf`, `.txt`, `.doc`, `.docx`.
+- **Accepted types**: Any file format the browser's file picker allows.
 - **Storage**: Files are stored as binary data in the `avfiles` (workspace) or `desc_files` (descriptions) database tables alongside their name and MIME type.
 - **Download**: Saved files are individually downloadable via linked URLs inside each modal or file list.
 - **Delete**: Each saved file shows a delete button; deletion is synced to the server immediately.
@@ -220,25 +220,8 @@ A **hamburger menu** icon in the top-right corner of every page opens a navigati
 - Landing Page (`/landing-page`)
 - Login (`/login`)
 - Create Account (`/create-account`)
-- Navigator AI (`/levels/Navigator`)
 
 The menu is consistent across all pages and provides global navigation from any point in the application.
-
----
-
-## 18. Navigator AI — Chat Interface
-
-A dedicated AI chat page (`/levels/Navigator`) for open-ended conversation with an AI assistant:
-
-- **Multi-turn chat**: Sends and receives messages in a scrollable conversation thread. Previous messages remain visible.
-- **Markdown rendering**: AI responses are rendered with full markdown formatting (bold, headers, lists, etc.) using `react-markdown`.
-- **File attachments**: The user can attach multiple files to a message before sending. Supported formats include `.zip`, `.xlsx`, `.csv`, `.jpg`, `.png`, `.pdf`, `.txt`, `.doc`, `.docx`. Files appear as removable chips in the input area.
-- **File deduplication**: Re-selecting a file already in the pending list does not duplicate it.
-- **Loading state**: A "Thinking…" indicator appears while the server is processing.
-- **Error handling**: Network or server errors display a user-friendly error message in the thread.
-- **Auto-scroll**: The conversation view scrolls to the latest message automatically.
-- **Hint text**: An introductory prompt appears when no messages have been sent yet.
-- **API**: Messages and files are sent to `/api/navigator-chat` via `FormData`.
 
 ---
 
@@ -319,9 +302,7 @@ Cosmos (/levels/cosmos)
   ├─ Video Visual           — animated scene-by-scene player
   ├─ Share Link             — token-based shareable URL
   ├─ Spreadsheet View       — in-browser XLSX modal
-  ├─ ZIP Download           — data + files + interaction log
-  └─► Navigator AI (/levels/Navigator)
-        Multi-turn AI chat with file attachments
+  └─ ZIP Download           — data + files + interaction log
 ```
 
 ---

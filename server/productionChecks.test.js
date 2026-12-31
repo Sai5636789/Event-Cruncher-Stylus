@@ -7,7 +7,7 @@ const GOOD = {
     NODE_ENV: 'production', ECS_AUTH_MODE: 'shibboleth', ECS_SHIB_PROXY_SECRET: 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
     ECS_SHIB_ISSUER: 'https://idp.example.edu/idp', ECS_ALLOWED_ORIGINS: 'https://ecs.example.edu',
     MYSQL_HOST: 'db.internal', MYSQL_SSL: 'true', MYSQL_USER: 'ecs_app', MYSQL_PASSWORD: 'k7Qz-93mVx2pLd8Rw', MYSQL_DATABASE: 'ecsdb',
-    ECS_BIND_HOST: '127.0.0.1', NAVIGATOR_CLAUDE_API_KEY: 'x', NAVIGATOR_TOOLKIT_API_KEY: 'y',
+    ECS_BIND_HOST: '127.0.0.1', NAVIGATOR_CLAUDE_API_KEY: 'x',
 };
 const problems = overrides => checkConfig({ ...GOOD, ...overrides }).errors;
 
@@ -64,9 +64,9 @@ test('the listening address must be chosen on purpose; all-interfaces is allowed
 });
 
 test('missing AI keys are warnings, not startup failures', () => {
-    const result = checkConfig({ ...GOOD, NAVIGATOR_CLAUDE_API_KEY: '', NAVIGATOR_TOOLKIT_API_KEY: '' });
+    const result = checkConfig({ ...GOOD, NAVIGATOR_CLAUDE_API_KEY: '' });
     assert.deepEqual(result.errors, []);
-    assert.equal(result.warnings.length, 2);
+    assert.equal(result.warnings.length, 1);
 });
 
 test('every problem is reported together, and no secret value is ever printed', () => {

@@ -11,7 +11,6 @@ import BinaryLevel from './levels/BinaryLevel';
 import TetrahedralLevel from './levels/TetrahedralLevel';
 import Cosmos from './levels/Cosmos';
 import CubicLevel from './levels/CubicLevel';
-import Navigator from './levels/Navigator';
 import UnderTheHood from './project/UnderTheHood';
 import './App.css';
 import './i18n';
@@ -66,7 +65,6 @@ function App() {
           <Route path="/levels/TetrahedralLevel" element={<WorkspaceAccess><TetrahedralLevel /></WorkspaceAccess>} />
           <Route path="/levels/cosmos" element={<WorkspaceAccess><Cosmos /></WorkspaceAccess>} />
           <Route path="/levels/CubicLevel" element={<WorkspaceAccess><CubicLevel /></WorkspaceAccess>} />
-          <Route path="/levels/Navigator" element={<WorkspaceAccess><Navigator /></WorkspaceAccess>} />
           {/* End Routes */}
         </Routes>
       </div>
