@@ -1019,7 +1019,6 @@ const TetrahedralLevel = () => {
             <Link to="/start" className="menu-item" role="menuitem">{t("start_page_label")}</Link>
             <Link to="/landing-page" className="menu-item" role="menuitem">{t("landing_page_label")}</Link>
             <Link to="/levels/cosmos" className="menu-item" role="menuitem">{t("open_ecs_button")}</Link>
-            <Link to="/levels/Navigator" className="menu-item" role="menuitem">{t('NavigatorAI')}</Link>
           </nav>
         </div>
       </header>

@@ -61,8 +61,14 @@ function installDrafts(app, db, authenticate, options = {}) {
         res.json({ drafts: rows.map(row => ({ ...present(row), course: byDraft.get(row.id) || null })) });
     }));
     app.post('/api/drafts', authenticate, route(async (req, res) => {
-        const title = req.body?.title === undefined ? 'Untitled draft' : req.body.title;
-        if (!validTitle(title)) return res.status(400).json({ error: 'Give the draft a name of 1–80 characters.' });
+        let title = req.body?.title;
+        if (title !== undefined && !validTitle(title)) return res.status(400).json({ error: 'Give the draft a name of 1–80 characters.' });
+        if (title === undefined) {
+            // Unnamed drafts are numbered, so they can be told apart in the list: the next number after the highest in use.
+            const [named] = await db.execute("SELECT title FROM workspace_drafts WHERE workspace_id = ? AND deleted_at IS NULL AND title LIKE 'Untitled draft%'", [req.workspaceUser]);
+            const used = named.map(row => /^Untitled draft(?: (\d+))?$/.exec(row.title)).filter(Boolean).map(m => Number(m[1] || 1));
+            title = `Untitled draft ${Math.max(0, ...used) + 1}`;
+        }
         const [[{ total }]] = await db.execute('SELECT COUNT(*) AS total FROM workspace_drafts WHERE workspace_id = ? AND deleted_at IS NULL', [req.workspaceUser]);
         if (total >= MAX_DRAFTS) return res.status(409).json({ error: `You can keep up to ${MAX_DRAFTS} drafts. Delete one first.` });
         const id = randomUUID();

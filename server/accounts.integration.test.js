@@ -114,10 +114,19 @@ it('the session cookie is HttpOnly, SameSite=Strict, scoped to /api, 8 hours, an
     assert.equal((await new Browser().call('/api/dev/login', { method: 'POST', body: { username: 'bad name!' } })).status, 400);
 });
 
+it('unnamed drafts are numbered: the next after the highest in use, an old plain one counting as 1', async () => {
+    const b = new Browser(); const { userId } = await b.signIn('numbered-drafts');
+    const first = await b.newDraft(userId), second = await b.newDraft(userId);
+    assert.deepEqual([first.title, second.title], ['Untitled draft 1', 'Untitled draft 2']);
+    // Renaming one frees nothing below the highest: the next is still 3.
+    await b.call(`/api/drafts/${first.id}`, { method: 'PUT', headers: { 'X-ECS-Workspace-User': String(userId) }, body: { title: 'Mein Sketch' } });
+    assert.equal((await b.newDraft(userId)).title, 'Untitled draft 3');
+});
+
 it('one person: any tab or device sees the same drafts, and each draft keeps its own work', async () => {
     const laptop = new Browser(); const { userId } = await laptop.signIn('maria');
     const a = await laptop.newDraft(userId, 'Essay one'), c = await laptop.newDraft(userId);
-    assert.equal(c.title, 'Untitled draft');
+    assert.equal(c.title, 'Untitled draft 1');
     const tabA = laptop.tab(userId, a.id), tabC = laptop.tab(userId, c.id);
     await tabA.save('who', 'Maria wrote this in draft A');
     assert.equal((await tabC.read()).json.who_text, '', 'draft C does not see draft A');
