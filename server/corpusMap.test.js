@@ -25,3 +25,15 @@ test('a level 2 course answers 52 questions; with golden weights the balance use
     assert.equal(golden.mass.toFixed(1), '45.4');
     assert.equal(golden.balance.toFixed(2), '1.49');
 });
+
+test('a course gets only its own corpus map; one without, and a draft with no course, get none (never the default map)', async () => {
+    const { installCorpusMap } = require('./corpusMap');
+    const COURSE = '2f52d585-1e53-4129-9df1-9d73326ed8ec', OTHER = 'b65db154-5dfe-4a0d-ba92-d004ccf59bf5';
+    const maps = { ecs: { answers: { q1: { found: true, evidence: 'default map' } } }, [OTHER]: { answers: { q1: { found: true, evidence: 'own map' } } } };
+    const db = { query: async () => [[]], execute: async (sql, [id]) => [maps[id] ? [{ map: maps[id], updated_at: null }] : []] };
+    const app = { use() {}, get() {}, put() {}, post() {} };
+    const { load } = installCorpusMap(app, db, { adminGuard: (req, res, next) => next(), map: async () => ({}) });
+    assert.deepEqual((await load(COURSE)).answers, {}, 'a course with no map of its own has none');
+    assert.deepEqual((await load(null)).answers, {}, 'a draft with no course has none');
+    assert.equal((await load(OTHER)).answers.q1.evidence, 'own map');
+});

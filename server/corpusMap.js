@@ -83,13 +83,12 @@ function installCorpusMap(app, db, { adminGuard, loadSettings, protection, level
         project_id VARCHAR(40) PRIMARY KEY, map JSON NOT NULL, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB`).catch(error => { ready = null; throw error; }));
     const base = '/api/admin/corpus-map';
     const fail = (res, error) => res.status(error.status && error.status < 600 ? error.status : 503).json({ error: error.status ? error.message : 'Could not use the corpus map. Please try again.' });
-    // One map per course (assignment). A course without its own map uses the default one until it saves its own.
+    // One map per course (assignment). A course has only its own map: one with none has no map (it never borrows the
+    // default one, which is only what the manager edits with no course chosen).
     const COURSE = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
     const courseOf = req => { const v = req.get('X-ECS-Course'); return typeof v === 'string' && COURSE.test(v) ? v : null; };
     async function stored(courseId = null) {
-        let rows = [];
-        if (courseId && COURSE.test(courseId)) [rows] = await db.execute('SELECT map, updated_at FROM ecs_corpus_map WHERE project_id = ?', [courseId]);
-        if (!rows.length) [rows] = await db.execute('SELECT map, updated_at FROM ecs_corpus_map WHERE project_id = ?', [PROJECT_ID]);
+        const [rows] = await db.execute('SELECT map, updated_at FROM ecs_corpus_map WHERE project_id = ?', [courseId && COURSE.test(courseId) ? courseId : PROJECT_ID]);
         if (!rows.length) return { answers: {}, updatedAt: null, source: null };
         const value = typeof rows[0].map === 'string' ? JSON.parse(rows[0].map) : rows[0].map;
         return { answers: value.answers || {}, source: value.source || null, updatedAt: rows[0].updated_at };
@@ -147,7 +146,8 @@ function installCorpusMap(app, db, { adminGuard, loadSettings, protection, level
             res.json({ answers, summary: summarize(answers, scope), source: 'ai' });
         } catch (error) { if (!error.status) console.error('Corpus map:', error.code || error.name); fail(res, error); }
     });
-    // For Engine 2: the saved map ({ answers: {} } when the instructor has not built one).
-    return { load: async courseId => { await ensure(); return stored(courseId); } };
+    // For Engine 2, the entries and the course lock: the course's own saved map ({ answers: {} } when it has none, and
+    // for a draft with no course).
+    return { load: async courseId => { if (!courseId || !COURSE.test(courseId)) return { answers: {}, updatedAt: null, source: null }; await ensure(); return stored(courseId); } };
 }
 module.exports = { installCorpusMap, QUESTIONS, cleanAnswers, cleanSources, summarize };
