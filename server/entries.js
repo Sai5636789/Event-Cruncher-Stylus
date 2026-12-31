@@ -121,6 +121,7 @@ function installEntries(app, db, { authenticate, loadSettings, assignmentFor, lo
         running.add(owner);
         try {
             const assignment = await assignmentFor(req.workspaceUser, req.recordingContext);
+            if (!assignment.id) return res.status(409).json({ error: 'Choose your course (top right) before Engine 2 checks your entries.', code: 'NO_COURSE' });
             if (assignment.rule !== 'on') return res.status(409).json({ error: 'Entry tagging is for assignments that use Rule ON.', code: 'RULE_OFF' });
             const entries = await load(req);
             if (!entries.length) return res.status(400).json({ error: 'Write and tag at least one entry first.' });

@@ -38,7 +38,7 @@ test('empty worksheets are missing without asking the AI, and the counts come fr
 });
 
 // --- the routes, with a stand-in database, assignment and judge ---
-function app({ judge, rule = 'off', type, detail, answers = { who: 'Anna und Max fahren nach Berlin.', what: 'Sie besuchen das Museum.' }, skit = {}, rules = criteria }) {
+function app({ judge, rule = 'off', course = 'c1', type, detail, answers = { who: 'Anna und Max fahren nach Berlin.', what: 'Sie besuchen das Museum.' }, skit = {}, rules = criteria }) {
     const stored = new Map(), asked = [], overrides = new Map();
     const db = {
         query: async () => [[]],
@@ -58,7 +58,7 @@ function app({ judge, rule = 'off', type, detail, answers = { who: 'Anna und Max
     const gates = installEngine2(server, db, {
         authenticate: (req, res, next) => { req.workspaceUser = 1; req.recordingContext = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; next(); },
         loadSettings: async () => ({ settings: { criteria: rules, sourceMaterial: 'Berlin', vocabulary: [] } }),
-        assignmentFor: async () => ({ id: null, name: 'Default', rule, settings: { partialAsMass: 0.5, spinFactor: 1, tipAngle: 45, knockSize: 0.08, showMeter: true, ...(type ? { simulationType: type } : {}), ...(detail ? { reportDetail: detail, outputReport: detail !== 'off' } : {}) } }),
+        assignmentFor: async () => ({ id: course, name: 'Default', rule, settings: { partialAsMass: 0.5, spinFactor: 1, tipAngle: 45, knockSize: 0.08, showMeter: true, ...(type ? { simulationType: type } : {}), ...(detail ? { reportDetail: detail, outputReport: detail !== 'off' } : {}) } }),
         judge: async messages => { asked.push(messages); return judge(messages); },
     });
     return { server, asked, gates };
@@ -97,6 +97,15 @@ test('check: Rule ON assignments are not judged yet, and an empty worksheet set 
     try { const r = await post(b.url, '/check'); assert.equal(r.status, 400); assert.equal(empty.asked.length, 0); } finally { b.s.close(); }
 });
 
+test('check: a draft with no course is refused before any AI call, and its final package skips the check', async () => {
+    const none = app({ judge: good, course: null }), a = await listen(none.server);
+    try {
+        const r = await post(a.url, '/check'); assert.equal(r.status, 409);
+        assert.equal((await r.json()).code, 'NO_COURSE');
+        assert.equal(await none.gates.finalResult({ workspaceUser: 1, recordingContext: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }), null);
+        assert.equal(none.asked.length, 0);
+    } finally { a.s.close(); }
+});
 test('override: the student has the final word, counts follow it, and it lapses when that face\'s answer changes', async () => {
     const answers = { who: 'Anna und Max fahren nach Berlin.', what: 'Sie besuchen das Museum.' };
     const { server } = app({ judge: good, answers }), { s, url } = await listen(server);

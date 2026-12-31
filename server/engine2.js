@@ -219,6 +219,7 @@ function installEngine2(app, db, { authenticate, loadSettings, assignmentFor, lo
         try {
             await ensure();
             const { worksheets, settings, assignment, items, hash } = await inputs(req);
+            if (!assignment.id) refuse(409, 'Choose your course (top right) before checking your worksheets.', 'NO_COURSE');   // no AI call without a course
             if (assignment.rule === 'on') refuse(409, 'This assignment uses Rule ON, which tags entries instead of judging worksheets. Use the entries panel.', 'RULE_ON_UNAVAILABLE');
             if (!FACES.some(face => String(worksheets[face]).trim())) refuse(400, 'Write something in the worksheets first.');
             const asked = items.filter(item => String(worksheets[item.face]).trim());
@@ -321,7 +322,7 @@ function installEngine2(app, db, { authenticate, loadSettings, assignmentFor, lo
     async function finalResult(req) {
         await ensure();
         const { assignment } = await inputs(req);
-        if (assignment.rule === 'on') return null;
+        if (assignment.rule === 'on' || !assignment.id) return null;   // no course: nothing to check against, and no AI call
         const { raw, worksheets } = await check(req);
         return present(req, raw, worksheets, assignment);
     }

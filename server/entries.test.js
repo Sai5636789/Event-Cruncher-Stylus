@@ -38,7 +38,7 @@ test('proposals must cover exactly the entries, with a verdict that fits the que
 });
 
 // --- the routes, with a stand-in database ---
-function app({ propose, rule = 'on', source = 'The sources.', map = {} }) {
+function app({ propose, rule = 'on', course = 'c1', source = 'The sources.', map = {} }) {
     let row = null; const asked = [];
     const db = {
         query: async () => [[]],
@@ -52,7 +52,7 @@ function app({ propose, rule = 'on', source = 'The sources.', map = {} }) {
     installEntries(server, db, {
         authenticate: (req, res, next) => { req.workspaceUser = 1; req.recordingContext = CTX; next(); },
         loadSettings: async () => ({ settings: { sourceMaterial: source } }),
-        assignmentFor: async () => ({ id: null, name: 'A', rule, settings: SPIN_DEFAULTS }),
+        assignmentFor: async () => ({ id: course, name: 'A', rule, settings: SPIN_DEFAULTS }),
         loadCorpusMap: async () => ({ answers: map }),
         propose: async payload => { asked.push(payload); return propose(payload); },
     });
@@ -98,6 +98,11 @@ test('invalid saves are refused, and proposing needs Rule ON, entries and source
         await call(b.url, '', 'PUT', { entries: [{ text: 'x', q: null, verdict: 'U' }] });
         const r = await call(b.url, '/propose', 'POST'); assert.equal(r.status, 409); assert.equal((await r.json()).code, 'RULE_OFF'); assert.equal(off.asked.length, 0);
     } finally { b.s.close(); }
+    const noCourse = app({ propose: echo('P'), course: null }), d = await listen(noCourse.server);
+    try {
+        await call(d.url, '', 'PUT', { entries: [{ text: 'x', q: null, verdict: 'U' }] });
+        const r = await call(d.url, '/propose', 'POST'); assert.equal(r.status, 409); assert.equal((await r.json()).code, 'NO_COURSE'); assert.equal(noCourse.asked.length, 0);
+    } finally { d.s.close(); }
     const none = app({ propose: echo('P'), source: '' }), c = await listen(none.server);
     try {
         await call(c.url, '', 'PUT', { entries: [{ text: 'x', q: null, verdict: 'U' }] });
