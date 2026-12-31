@@ -264,3 +264,5 @@
 .hood-simtype-building { margin: 0.5rem 0; padding: 0.5rem 0.75rem; border: 1px dashed #b45309; border-radius: 6px; background: #fff7ed; color: #7c2d12; }
 .hood-report-detail { display: grid; gap: 4px; padding: 6px 10px; }
 .hood-report-detail .hood-note { margin: 0; }
+
+.hood-corpus-owner { margin: .6rem 0 .2rem; color: #2f3a45; font-size: .92rem; }

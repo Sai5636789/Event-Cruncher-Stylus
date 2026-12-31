@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 import CorpusPreview from './CorpusPreview';
 const endpoint = '/api/admin/project-settings/corpus';
 
-export default function CorpusFiles({ disabled, selected, onSelect, onError }) {
+export default function CorpusFiles({ courseName = '', disabled, selected, onSelect, onError }) {
   const [files, setFiles] = useState([]);
   const [previewFile, setPreviewFile] = useState(null);
   const [working, setWorking] = useState(false);
@@ -55,6 +55,10 @@ export default function CorpusFiles({ disabled, selected, onSelect, onError }) {
   };
   return <details className="hood-corpus-files">
     <summary>Corpus files <span>{files.length ? `(${files.length})` : ''}</span></summary>
+    {/* Each course has its own files: say whose these are, so a file of another course is not taken for deleted. */}
+    <p className="hood-corpus-owner">{courseName
+      ? <>Reference files for <strong>{courseName}</strong>. The Spin and the answer check of its drafts read all of them.</>
+      : <>Reference files for the <strong>default set</strong>, used by drafts with no course. A course's own files are listed when you choose that course above.</>}</p>
     <p className="hood-help">Upload documents, images, or videos up to 10 MB each. Select up to six files for generation. Files are stored when uploaded.</p>
     <label className="hood-file-input">Add a corpus file
       <input type="file" disabled={disabled || working} onChange={upload}
