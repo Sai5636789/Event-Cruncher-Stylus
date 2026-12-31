@@ -1,5 +1,7 @@
 .hood-page {
-  min-height: 100vh;
+  /* Cosmos.css turns off page scrolling (html, body { overflow: hidden }) for the whole app, so this page scrolls itself. */
+  height: 100vh;
+  overflow-y: auto;
   background: #f5f7f8;
   color: #17262d;
   font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
