@@ -16,10 +16,13 @@ const roomOf = row => (!row.place || row.place === 'pure' ? `${FACE_LABEL[row.fa
 const faceList = names => names.map(name => name + '?').join(', ');
 
 // What the 36-room rule says, as far as the instructor's Report Part 1 lets the student see it (the server has already filtered it).
-function TopReport({ top }) {
+function TopReport({ top, items = [] }) {
   const report = top.report;
+  // The questions still unanswered in each face without a filled room, so the student knows what to add.
+  const asks = (top.faces_without_entry || []).map(name => ({ name, list: items.filter(row => row.face === name.toLowerCase() && row.verdict === 'missing').map(row => row.text) })).filter(face => face.list.length);
   return <section className="review-top-report" aria-label="The top">
-    {!top.ready_to_generate && <p className="review-error" role="status">Still no filled room in: {faceList(top.faces_without_entry)}. Every face needs one room whose questions are all answered before you generate the script or Spin.</p>}
+    {!top.ready_to_generate && <div className="review-error" role="status"><p>Still no filled room in: {faceList(top.faces_without_entry)}. Every face needs one room whose questions are all at least partly answered before you generate the script or Spin.</p>
+      {asks.length > 0 && <ul aria-label="Questions to answer">{asks.map(face => <li key={face.name}>{face.name}? {face.list.map(text => `“${text}”`).join(' ')}</li>)}</ul>}</div>}
     {report && <ul>
       {!!report.heavier_toward?.length && <li>The work is heavier toward {faceList(report.heavier_toward)}: the other side needs more.</li>}
       {!!report.places_still_empty?.length && <li>Rooms still empty: {report.places_still_empty.join(' · ')}</li>}
@@ -148,7 +151,7 @@ export default function ReviewPanel({ beforeCheck, autoCheckKey, disabled, check
           ? (result.top ? <SpinTop rule={result.top} settings={result.assignment.settings} label="Your worksheet check" />
             : <SpinTop mass={counts.mass} links={counts.links} knocks={counts.knocks} settings={result.assignment.settings} label="Your worksheet check" />)
           : <p className="review-note">Your instructor has hidden the spinning top for this assignment. The findings below still apply.</p>}
-        {result.top && <TopReport top={result.top} />}
+        {result.top && <TopReport top={result.top} items={result.items} />}
         {result.detail === 'hints' && <p className="review-note">Your instructor shows hints: which points to look at again, without Engine 2’s explanation.</p>}
         {result.detail === 'off' && <p className="review-note">Your instructor has turned off the findings for this course. The top still shows how your worksheets did.</p>}
         <div className="review-findings">

@@ -249,7 +249,8 @@ test('check: the result carries the top, and Report Part 1 hints hide which room
 
 test('gate: no filled room in a face blocks the script and the Spin; a full set passes without asking the AI again', async () => {
     const some = app({ judge: good });
-    await assert.rejects(some.gates.requireFilledRooms(req), error => error.status === 409 && error.code === 'ROOMS_EMPTY' && error.missing.includes('why') && /Still no filled room in: .*Why\?/.test(error.message));
+    await assert.rejects(some.gates.requireFilledRooms(req), error => error.status === 409 && error.code === 'ROOMS_EMPTY' && error.missing.includes('why') && /Still no filled room in .*Why\?/.test(error.message)
+        && error.questions.why.length > 0 && error.message.includes(`“${error.questions.why[0]}”`));
     assert.equal(some.asked.length, 1);                                    // the gate ran the check itself
     const done = async messages => ({ items: JSON.parse(messages[1].content).items.map(i => ({ id: i.id, verdict: 'done', wrong_facts: 0, finding: 'Ok.' })) });
     const all = app({ judge: done, answers: sixFaces });
@@ -259,4 +260,13 @@ test('gate: no filled room in a face blocks the script and the Spin; a full set 
     const on = app({ judge: done, rule: 'on', answers: {} });
     await on.gates.requireFilledRooms(req);                               // Rule ON keeps its own rule
     assert.equal(on.asked.length, 0);
+});
+
+test('the rooms message names the questions still to answer, at most three a face', () => {
+    const { roomsMessage } = require('./engine2');
+    const items = [{ face: 'when', verdict: 'missing', text: 'When does John arrive in Berlin?' }, { face: 'when', verdict: 'partial', text: 'When do they leave?' },
+        { face: 'why', verdict: 'missing', text: 'A?' }, { face: 'why', verdict: 'missing', text: 'B?' }, { face: 'why', verdict: 'missing', text: 'C?' }, { face: 'why', verdict: 'missing', text: 'D?' }];
+    assert.equal(roomsMessage(['when'], items), 'Still no filled room in When?. Answer at least partly: “When does John arrive in Berlin?” (See your worksheet check.)');
+    assert.equal(roomsMessage(['when', 'why'], items),
+        'Still no filled room in When?, Why?. Answer at least partly: When? “When does John arrive in Berlin?” · Why? “A?” “B?” “C?” (and 1 more) (See your worksheet check.)');
 });

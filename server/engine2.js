@@ -107,6 +107,18 @@ function forStudent(result, detail) {
     return { ...result, ...top, detail: 'hints', items: result.items.map(({ finding, wrongFacts, ...row }) => row) };
 }
 
+// The questions of a face that are not answered at all (a room is filled only when all its questions are at least partly answered).
+const unanswered = (items, face) => items.filter(row => row.face === face && row.verdict === 'missing').map(row => row.text);
+// "Still no filled room in When?. Answer at least partly: "…"" — naming the questions, so the student knows what to add.
+function roomsMessage(faces, items, most = 3) {
+    const label = face => face[0].toUpperCase() + face.slice(1) + '?';
+    const asks = faces.map(face => {
+        const list = unanswered(items, face), shown = list.slice(0, most).map(text => `“${text}”`).join(' ');
+        return list.length ? `${faces.length > 1 ? label(face) + ' ' : ''}${shown}${list.length > most ? ` (and ${list.length - most} more)` : ''}` : '';
+    }).filter(Boolean);
+    return `Still no filled room in ${faces.map(label).join(', ')}. ` + (asks.length ? `Answer at least partly: ${asks.join(' · ')}` : 'Answer every question of at least one of its rooms.') + ' (See your worksheet check.)';
+}
+
 // Rule OFF: the top from the verdicts that stand (Will Hasty's 36-room rule, ecsRule/scube36). Rule ON keeps its own entries and physics.
 // Results saved before the rooms existed have no place on their items: they sit in the pure room.
 async function withTop(result, assignment) {
@@ -258,11 +270,12 @@ function installEngine2(app, db, { authenticate, loadSettings, assignmentFor, lo
         if (assignment.rule === 'on') return;
         const last = await stored(req);
         const raw = last?.hash === hash ? last.raw : (await check(req)).raw;
-        const { top } = await withTop(applyOverrides(raw, await overridesFor(req, worksheets), { partialAsMass: assignment.settings.partialAsMass }), assignment);
+        const { top, items } = await withTop(applyOverrides(raw, await overridesFor(req, worksheets), { partialAsMass: assignment.settings.partialAsMass }), assignment);
         if (top.ready_to_generate) return;
-        const faces = top.faces_without_entry.map(face => face + '?');
-        const error = new Error(`Still no filled room in: ${faces.join(', ')}. Answer every question of at least one room of ${faces.length === 1 ? 'this face' : 'each of these faces'} before you go on (see your worksheet check).`);
-        error.status = 409; error.code = 'ROOMS_EMPTY'; error.missing = top.faces_without_entry.map(face => face.toLowerCase());
+        const missing = top.faces_without_entry.map(face => face.toLowerCase());
+        const error = new Error(roomsMessage(missing, items));
+        error.status = 409; error.code = 'ROOMS_EMPTY'; error.missing = missing;
+        error.questions = Object.fromEntries(missing.map(face => [face, unanswered(items, face)]));
         throw error;
     }
 
@@ -313,4 +326,4 @@ function installEngine2(app, db, { authenticate, loadSettings, assignmentFor, lo
     return { requireFilledRooms, finalResult };
 }
 
-module.exports = { applyOverrides, forStudent, withTop, installEngine2, buildItems, buildMessages, validateJudgement, assemble, createJudge, FACES };
+module.exports = { roomsMessage, applyOverrides, forStudent, withTop, installEngine2, buildItems, buildMessages, validateJudgement, assemble, createJudge, FACES };

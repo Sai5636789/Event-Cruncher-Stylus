@@ -102,3 +102,12 @@ test("Rule OFF: the 36-room top's report is shown, with each finding's room and 
   expect(screen.getByText(/Wrong facts \(1\) in: Who \/ pure/)).toBeTruthy();
   expect(screen.getByText(/room Who \+ Where/)).toBeTruthy();
 });
+
+test('Rule OFF: a face without a filled room lists its unanswered questions', async () => {
+  const top = { ready_to_generate: false, faces_without_entry: ['When'], state: 'Untrued', strain_percent: 40, report: {} };
+  const items = [item({ id: 'when:1', face: 'when', verdict: 'missing', text: 'When does John arrive in Berlin?' }), item({ id: 'when:2', face: 'when', verdict: 'partial', text: 'When do they leave?' })];
+  setup({ '/api/engine2/result': () => reply({ result: { ...result(items), top, detail: 'hints' }, stale: false }) });
+  render(<ReviewPanel />);
+  const list = await screen.findByRole('list', { name: 'Questions to answer' });
+  expect(list.textContent).toBe('When? “When does John arrive in Berlin?”');
+});
